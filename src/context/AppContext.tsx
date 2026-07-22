@@ -6,10 +6,30 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { AppScreen, AppState, ScanResult } from '../types';
+import type {
+  AppScreen,
+  AppState,
+  AuthDraft,
+  ScanResult,
+  VerifyPurpose,
+} from '../types';
 
 type AppContextValue = AppState & {
   hideSplash: () => void;
+  completeOnboarding: () => void;
+  goToOnboarding: () => void;
+  goToLogin: () => void;
+  goToRegister: () => void;
+  goToAuthWelcome: () => void;
+  goToForgotPassword: () => void;
+  goToVerifyCode: (purpose?: VerifyPurpose) => void;
+  updateAuthDraft: (patch: Partial<AuthDraft>) => void;
+  login: () => void;
+  register: () => void;
+  sendResetCode: () => void;
+  verifyCode: () => void;
+  resendCode: () => void;
+  logout: () => void;
   setScreen: (screen: AppScreen) => void;
   setScanResult: (result: Partial<ScanResult>) => void;
   resetScan: () => void;
@@ -22,16 +42,96 @@ const initialScanResult: ScanResult = {
   imageUri: null,
 };
 
+const initialAuthDraft: AuthDraft = {
+  fullName: '',
+  email: '',
+  password: '',
+  rememberMe: true,
+  agreeTerms: false,
+  otp: '',
+};
+
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [currentScreen, setCurrentScreen] = useState<AppScreen>('splash');
   const [isSplashVisible, setIsSplashVisible] = useState(true);
+  const [hasCompletedOnboarding, setHasCompletedOnboarding] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [verifyPurpose, setVerifyPurpose] = useState<VerifyPurpose>('register');
+  const [authDraft, setAuthDraft] = useState<AuthDraft>(initialAuthDraft);
   const [scanResult, setScanResultState] = useState<ScanResult>(initialScanResult);
 
   const hideSplash = useCallback(() => {
     setIsSplashVisible(false);
-    setCurrentScreen('home');
+    setCurrentScreen('onboarding');
+  }, []);
+
+  const completeOnboarding = useCallback(() => {
+    setHasCompletedOnboarding(true);
+    setCurrentScreen('authWelcome');
+  }, []);
+
+  const goToOnboarding = useCallback(() => {
+    setCurrentScreen('onboarding');
+  }, []);
+
+  const goToLogin = useCallback(() => setCurrentScreen('login'), []);
+  const goToRegister = useCallback(() => setCurrentScreen('register'), []);
+  const goToAuthWelcome = useCallback(() => setCurrentScreen('authWelcome'), []);
+  const goToForgotPassword = useCallback(
+    () => setCurrentScreen('forgotPassword'),
+    [],
+  );
+
+  const goToVerifyCode = useCallback((purpose: VerifyPurpose = 'register') => {
+    setVerifyPurpose(purpose);
+    setAuthDraft((prev) => ({ ...prev, otp: '' }));
+    setCurrentScreen('verifyCode');
+  }, []);
+
+  const updateAuthDraft = useCallback((patch: Partial<AuthDraft>) => {
+    setAuthDraft((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  // Sign in → verify email code first
+  const login = useCallback(() => {
+    setVerifyPurpose('login');
+    setAuthDraft((prev) => ({ ...prev, otp: '' }));
+    setCurrentScreen('verifyCode');
+  }, []);
+
+  // Sign up → verify email code first
+  const register = useCallback(() => {
+    setVerifyPurpose('register');
+    setAuthDraft((prev) => ({ ...prev, otp: '' }));
+    setCurrentScreen('verifyCode');
+  }, []);
+
+  // Forgot password → send code → verify
+  const sendResetCode = useCallback(() => {
+    setVerifyPurpose('reset');
+    setAuthDraft((prev) => ({ ...prev, otp: '' }));
+    setCurrentScreen('verifyCode');
+  }, []);
+
+  const verifyCode = useCallback(() => {
+    if (verifyPurpose === 'reset') {
+      setCurrentScreen('login');
+      return;
+    }
+    setIsAuthenticated(true);
+    setCurrentScreen('chat');
+  }, [verifyPurpose]);
+
+  const resendCode = useCallback(() => {
+    setAuthDraft((prev) => ({ ...prev, otp: '' }));
+  }, []);
+
+  const logout = useCallback(() => {
+    setIsAuthenticated(false);
+    setAuthDraft(initialAuthDraft);
+    setCurrentScreen('authWelcome');
   }, []);
 
   const setScreen = useCallback((screen: AppScreen) => {
@@ -50,8 +150,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
     () => ({
       currentScreen,
       isSplashVisible,
+      hasCompletedOnboarding,
+      isAuthenticated,
+      verifyPurpose,
+      authDraft,
       scanResult,
       hideSplash,
+      completeOnboarding,
+      goToOnboarding,
+      goToLogin,
+      goToRegister,
+      goToAuthWelcome,
+      goToForgotPassword,
+      goToVerifyCode,
+      updateAuthDraft,
+      login,
+      register,
+      sendResetCode,
+      verifyCode,
+      resendCode,
+      logout,
       setScreen,
       setScanResult,
       resetScan,
@@ -59,8 +177,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [
       currentScreen,
       isSplashVisible,
+      hasCompletedOnboarding,
+      isAuthenticated,
+      verifyPurpose,
+      authDraft,
       scanResult,
       hideSplash,
+      completeOnboarding,
+      goToOnboarding,
+      goToLogin,
+      goToRegister,
+      goToAuthWelcome,
+      goToForgotPassword,
+      goToVerifyCode,
+      updateAuthDraft,
+      login,
+      register,
+      sendResetCode,
+      verifyCode,
+      resendCode,
+      logout,
       setScreen,
       setScanResult,
       resetScan,

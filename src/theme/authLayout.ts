@@ -1,0 +1,16 @@
+export const authLayout = {
+  pagePadX: 36,
+  fieldHeight: 52,
+  fieldRadius: 14,
+  fieldGap: 16,
+  buttonHeight: 52,
+  buttonRadius: 14,
+  backSize: 36,
+  socialSize: 48,
+  heroHeight: 200,
+  waveHeight: 34,
+  titleSize: 28,
+  subtitleSize: 14,
+  bodySize: 14,
+  buttonText: 16,
+} as const;

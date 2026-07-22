@@ -3,6 +3,12 @@
 # dependencies
 node_modules/
 
+# local tooling / cache junk
+.claude/
+clean/
+AGENTS.md
+CLAUDE.md
+
 # Expo
 .expo/
 dist/
