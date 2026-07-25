@@ -10,17 +10,22 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { moderateScale, scale, verticalScale } from 'react-native-size-matters';
+import { useApp } from '../../context/AppContext';
+import { navigationRef } from '../../navigation/MainStackNavigator';
 import { colors } from '../../theme/colors';
 import { HuskScanOverlay } from '../../components/HuskScanOverlay';
 
 type Grade = 'A' | 'B' | 'C';
 
-type ScanResult = {
+type LocalScanResult = {
   grade: Grade;
   moisture: number; // percentage
   confidence: number; // percentage
+  estimatedWeightKg: number;
+  estimatedBags: number;
   recommendedUse: string;
   note: string;
+  imageUri?: string | null;
 };
 
 const GRADE_COPY: Record<Grade, { label: string; color: string }> = {
@@ -30,28 +35,34 @@ const GRADE_COPY: Record<Grade, { label: string; color: string }> = {
 };
 
 // Mock result generator — swap for real model output later
-function getMockResult(): ScanResult {
-  const options: ScanResult[] = [
+function getMockResult(): LocalScanResult {
+  const options: LocalScanResult[] = [
     {
       grade: 'A',
       moisture: 18,
       confidence: 94,
+      estimatedWeightKg: 45,
+      estimatedBags: 1,
       recommendedUse: 'Poultry feed (up to 10% inclusion)',
-      note: 'Good condition. Safe for direct sale to feed manufacturers.',
+      note: 'Good condition. ~1 sac from scanned volume. Safe for feed manufacturers.',
     },
     {
       grade: 'B',
       moisture: 34,
       confidence: 87,
+      estimatedWeightKg: 90,
+      estimatedBags: 2,
       recommendedUse: 'Pig feed (up to 20% inclusion)',
-      note: 'Recommend fermentation before sale to raise grade.',
+      note: 'Recommend fermentation before sale. Volume ≈ 2 sacs.',
     },
     {
       grade: 'C',
       moisture: 52,
       confidence: 78,
+      estimatedWeightKg: 45,
+      estimatedBags: 1,
       recommendedUse: 'Compost only',
-      note: 'Too degraded for feed use. Not recommended for sale as feed input.',
+      note: 'Too degraded for feed. Volume ≈ 1 sac — best for biochar/compost.',
     },
   ];
   return options[Math.floor(Math.random() * options.length)];
@@ -65,10 +76,11 @@ function getMockResult(): ScanResult {
  * beep + haptic + result flow.
  */
 export function HuskScanScreen({ onBack }: { onBack: () => void }) {
+  const { setScanResult } = useApp();
   const [permission, requestPermission] = useCameraPermissions();
   const [isScanning, setIsScanning] = useState(true);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [result, setResult] = useState<ScanResult | null>(null);
+  const [result, setResult] = useState<LocalScanResult | null>(null);
   const cameraRef = useRef<CameraView>(null);
   const autoCaptureTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -100,9 +112,25 @@ export function HuskScanScreen({ onBack }: { onBack: () => void }) {
     setIsAnalyzing(true);
     await playBeep();
 
+    let imageUri: string | null = null;
+    try {
+      const photo = await cameraRef.current?.takePictureAsync({
+        quality: 0.55,
+        base64: true,
+        skipProcessing: true,
+      });
+      if (photo?.base64) {
+        imageUri = `data:image/jpeg;base64,${photo.base64}`;
+      } else if (photo?.uri) {
+        imageUri = photo.uri;
+      }
+    } catch {
+      // continue without photo
+    }
+
     // Simulate model inference delay
     setTimeout(() => {
-      setResult(getMockResult());
+      setResult({ ...getMockResult(), imageUri });
       setIsAnalyzing(false);
     }, 1400);
   };
@@ -110,6 +138,27 @@ export function HuskScanScreen({ onBack }: { onBack: () => void }) {
   const handleScanAgain = () => {
     setResult(null);
     setIsScanning(true);
+  };
+
+  const handleContinue = () => {
+    if (!result) return;
+    setScanResult({
+      grade: result.grade,
+      confidence: result.confidence,
+      imageUri: result.imageUri ?? null,
+      moisture: result.moisture,
+      estimatedWeightKg: result.estimatedWeightKg,
+      estimatedBags: result.estimatedBags,
+      useCases:
+        result.grade === 'C'
+          ? ['other']
+          : result.recommendedUse.toLowerCase().includes('biochar')
+            ? ['biochar']
+            : ['feed'],
+    });
+    if (navigationRef.isReady()) {
+      navigationRef.navigate('ScanMatches');
+    }
   };
 
   if (!permission) {
@@ -202,6 +251,19 @@ export function HuskScanScreen({ onBack }: { onBack: () => void }) {
               <Text style={styles.statLabel}>Moisture</Text>
             </View>
             <View style={styles.statCard}>
+              <Ionicons name="scale-outline" size={moderateScale(20)} color={colors.cocoaDeep} />
+              <Text style={styles.statValue}>{result.estimatedWeightKg} kg</Text>
+              <Text style={styles.statLabel}>Est. weight</Text>
+            </View>
+            <View style={styles.statCard}>
+              <Ionicons name="cube-outline" size={moderateScale(20)} color={colors.cocoaDeep} />
+              <Text style={styles.statValue}>{result.estimatedBags}</Text>
+              <Text style={styles.statLabel}>Est. sacs</Text>
+            </View>
+          </View>
+
+          <View style={[styles.statsRow, { marginTop: verticalScale(8) }]}>
+            <View style={[styles.statCard, { flex: 1 }]}>
               <Ionicons name="checkmark-circle-outline" size={moderateScale(20)} color={colors.cocoaDeep} />
               <Text style={styles.statValue}>{result.confidence}%</Text>
               <Text style={styles.statLabel}>Confidence</Text>
@@ -217,13 +279,8 @@ export function HuskScanScreen({ onBack }: { onBack: () => void }) {
             <Pressable style={styles.secondaryBtn} onPress={handleScanAgain}>
               <Text style={styles.secondaryBtnText}>Scan again</Text>
             </Pressable>
-            <Pressable
-              style={styles.primaryBtn}
-              onPress={() => {
-                // TODO: navigate to value estimate / listing flow with `result`
-              }}
-            >
-              <Text style={styles.primaryBtnText}>Continue</Text>
+            <Pressable style={styles.primaryBtn} onPress={handleContinue}>
+              <Text style={styles.primaryBtnText}>See buyers</Text>
             </Pressable>
           </View>
         </View>

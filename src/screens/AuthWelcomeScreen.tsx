@@ -204,7 +204,7 @@ export function AuthWelcomeScreen() {
             This is a demo of the scan frame. Aim inside the glass box.
           </Text>
 
-          <GlassCard style={styles.scanCard}>
+          <GlassCard style={styles.glass}>
             <Text style={styles.aimHint}>
               {phase === 'scanning'
                 ? 'Hold steady on the cocoa husks'

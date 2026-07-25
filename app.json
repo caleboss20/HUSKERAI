@@ -10,7 +10,11 @@
       "backgroundColor": "#A0E64C"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "HuskerAI needs the microphone so you can speak questions about your husks.",
+        "NSSpeechRecognitionUsageDescription": "HuskerAI turns your spoken words into text for the chat."
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -19,10 +23,29 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": ["RECORD_AUDIO"]
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "plugins": [
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow HuskerAI to use the microphone so you can speak to the assistant.",
+          "speechRecognitionPermission": "Allow HuskerAI to turn your speech into text.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox"
+          ]
+        }
+      ],
+      [
+        "expo-av",
+        {
+          "microphonePermission": "Allow HuskerAI to record your voice questions."
+        }
+      ]
+    ]
   }
 }

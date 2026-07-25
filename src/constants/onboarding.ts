@@ -10,14 +10,14 @@ export type OnboardingSlide = {
 export const ONBOARDING_SLIDES: OnboardingSlide[] = [
   {
     id: 'valorize',
-    image: require('../../assets/images/onboarding-farmer.png'),
+    image: require('../../assets/images/farmerinfarm.png'),
     headline: 'YOUR HUSKS,\nVALORIZED.',
     subtitle:
       'Scan cocoa pod husks, get AI grades A–C, and unlock uses like biochar, feed, and more.',
   },
   {
     id: 'value',
-    image: require('../../assets/images/onboarding-farmer-2.png'),
+    image: require('../../assets/images/husks.png'),
     headline: 'WASTE INTO\nVALUE.',
     subtitle:
       'Match graded husks to biochar, animal feed, and buyers in the marketplace.',

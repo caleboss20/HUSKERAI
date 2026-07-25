@@ -10,6 +10,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { moderateScale, scale, verticalScale } from 'react-native-size-matters';
 import { colors } from '../theme/colors';
+import { primaryCta } from './PrimaryCtaButton';
 
 const THUMB_SIZE = moderateScale(42);
 const TRACK_PADDING = scale(8);
@@ -158,9 +159,9 @@ export function SwipeGetStarted({ onComplete }: SwipeGetStartedProps) {
 
 const styles = StyleSheet.create({
   cta: {
-    height: verticalScale(58),
-    borderRadius: moderateScale(32),
-    backgroundColor: colors.cta,
+    height: primaryCta.height,
+    borderRadius: primaryCta.borderRadius,
+    backgroundColor: primaryCta.backgroundColor,
     justifyContent: 'center',
     overflow: 'hidden',
     paddingHorizontal: TRACK_PADDING,
@@ -186,8 +187,8 @@ const styles = StyleSheet.create({
   },
   ctaLabel: {
     textAlign: 'center',
-    color: colors.ctaText,
-    fontSize: moderateScale(18),
+    color: primaryCta.labelColor,
+    fontSize: primaryCta.labelSize,
     fontWeight: '700',
     zIndex: 1,
   },

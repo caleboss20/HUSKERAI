@@ -13,6 +13,7 @@ import { StatusBar } from 'expo-status-bar';
 import { moderateScale, scale, verticalScale } from 'react-native-size-matters';
 import { AuthTextField, PasswordToggle } from '../components/AuthTextField';
 import { CocoaPodIcon } from '../components/CocoaPodIcon';
+import { HuskerBotAvatar } from '../components/HuskerBotAvatar';
 import { useApp } from '../context/AppContext';
 import { authLayout } from '../theme/authLayout';
 import { colors } from '../theme/colors';
@@ -29,6 +30,7 @@ export function RegisterScreen() {
     updateAuthDraft,
     goToAuthWelcome,
     goToLogin,
+    goToChat,
     register,
   } = useApp();
   const [showPassword, setShowPassword] = useState(false);
@@ -49,6 +51,10 @@ export function RegisterScreen() {
     touched.password || submitAttempted
       ? validatePassword(authDraft.password, { min: 8 })
       : null;
+  const termsError =
+    submitAttempted && !authDraft.agreeTerms
+      ? 'Please agree to the terms to continue'
+      : null;
 
   const formValid = useMemo(
     () =>
@@ -56,8 +62,13 @@ export function RegisterScreen() {
         authDraft.fullName,
         authDraft.email,
         authDraft.password,
-      ),
-    [authDraft.fullName, authDraft.email, authDraft.password],
+      ) && authDraft.agreeTerms,
+    [
+      authDraft.fullName,
+      authDraft.email,
+      authDraft.password,
+      authDraft.agreeTerms,
+    ],
   );
 
   const onSubmit = () => {
@@ -154,6 +165,37 @@ export function RegisterScreen() {
             />
 
             <Pressable
+              style={styles.termsRow}
+              onPress={() =>
+                updateAuthDraft({ agreeTerms: !authDraft.agreeTerms })
+              }
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: authDraft.agreeTerms }}
+            >
+              <View
+                style={[
+                  styles.checkbox,
+                  authDraft.agreeTerms && styles.checkboxOn,
+                  termsError ? styles.checkboxError : null,
+                ]}
+              >
+                {authDraft.agreeTerms ? (
+                  <Ionicons
+                    name="checkmark"
+                    size={moderateScale(14)}
+                    color={colors.white}
+                  />
+                ) : null}
+              </View>
+              <Text style={styles.termsText}>
+                I agree to the Terms of Service and Privacy Policy
+              </Text>
+            </Pressable>
+            {termsError ? (
+              <Text style={styles.termsError}>{termsError}</Text>
+            ) : null}
+
+            <Pressable
               style={({ pressed }) => [
                 styles.primaryBtn,
                 !formValid && styles.primaryBtnDisabled,
@@ -166,19 +208,17 @@ export function RegisterScreen() {
               <Text style={styles.primaryBtnText}>Sign up</Text>
             </Pressable>
 
-            <View style={styles.dividerRow}>
-              <View style={styles.line} />
-              <Text style={styles.orText}>Or continue with</Text>
-              <View style={styles.line} />
-            </View>
-
-            <View style={styles.socialRow}>
-              <SocialButton name="logo-facebook" color="#1877F2" />
-              <SocialButton name="logo-google" color="#DB4437" />
-              <SocialButton name="logo-apple" color={colors.cocoaDeep} />
-            </View>
-
             <View style={styles.footerSpacer} />
+
+            <View style={styles.botRow}>
+              <HuskerBotAvatar
+                size={56}
+                bounceHeight={16}
+                bounceDuration={1800}
+                onPress={goToChat}
+                accessibilityLabel="Open HuskerAI chat"
+              />
+            </View>
 
             <Pressable onPress={goToLogin} style={styles.footerLink}>
               <Text style={styles.footerText}>
@@ -190,20 +230,6 @@ export function RegisterScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
-  );
-}
-
-function SocialButton({
-  name,
-  color,
-}: {
-  name: keyof typeof Ionicons.glyphMap;
-  color: string;
-}) {
-  return (
-    <Pressable style={styles.socialBtn} accessibilityRole="button">
-      <Ionicons name={name} size={moderateScale(20)} color={color} />
-    </Pressable>
   );
 }
 
@@ -252,6 +278,42 @@ const styles = StyleSheet.create({
     color: colors.muted,
     fontSize: moderateScale(authLayout.subtitleSize),
   },
+  termsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: scale(10),
+    marginTop: verticalScale(4),
+    marginBottom: verticalScale(4),
+  },
+  checkbox: {
+    width: moderateScale(20),
+    height: moderateScale(20),
+    borderRadius: moderateScale(6),
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+    backgroundColor: colors.white,
+  },
+  checkboxOn: {
+    backgroundColor: colors.cocoaBrown,
+    borderColor: colors.cocoaBrown,
+  },
+  checkboxError: {
+    borderColor: colors.danger,
+  },
+  termsText: {
+    flex: 1,
+    color: colors.muted,
+    fontSize: moderateScale(13),
+    lineHeight: moderateScale(18),
+  },
+  termsError: {
+    color: colors.danger,
+    fontSize: moderateScale(12),
+    marginBottom: verticalScale(6),
+  },
   primaryBtn: {
     width: '100%',
     height: verticalScale(authLayout.buttonHeight),
@@ -269,40 +331,13 @@ const styles = StyleSheet.create({
     fontSize: moderateScale(authLayout.buttonText),
     fontWeight: '600',
   },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: scale(12),
-    marginTop: verticalScale(28),
-    marginBottom: verticalScale(18),
-  },
-  line: {
-    flex: 1,
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: colors.border,
-  },
-  orText: {
-    color: colors.muted,
-    fontSize: moderateScale(12),
-  },
-  socialRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: scale(18),
-  },
-  socialBtn: {
-    width: moderateScale(authLayout.socialSize),
-    height: moderateScale(authLayout.socialSize),
-    borderRadius: moderateScale(authLayout.socialSize / 2),
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   footerSpacer: {
     flexGrow: 1,
     minHeight: verticalScale(28),
+  },
+  botRow: {
+    alignItems: 'center',
+    marginBottom: verticalScale(14),
   },
   footerLink: {
     alignItems: 'center',

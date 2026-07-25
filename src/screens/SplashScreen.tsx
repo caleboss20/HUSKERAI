@@ -1,117 +1,162 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { moderateScale } from 'react-native-size-matters';
+import { moderateScale, scale, verticalScale } from 'react-native-size-matters';
 import { CocoaPodIcon } from '../components/CocoaPodIcon';
 import { useApp } from '../context/AppContext';
 import { colors } from '../theme/colors';
 
-const BRAND = 'HuskerAI';
-const TYPE_MS = 90;
-const HOLD_MS = 420;
-const SPLIT_MS = 420;
+/** Total time farmers see the splash before moving on */
+const SPLASH_MS = 5000;
 
+/**
+ * Calm cocoa-farm splash — no typing / GenAI effects.
+ * Pod rises softly, brand fades in, gentle hold, then fades out.
+ */
 export function SplashScreen() {
   const { hideSplash } = useApp();
-  const [typedCount, setTypedCount] = useState(0);
-  const [splitting, setSplitting] = useState(false);
-  const pieceAnims = useRef(
-    BRAND.split('').map(() => ({
-      y: new Animated.Value(0),
-      opacity: new Animated.Value(1),
-      rotate: new Animated.Value(0),
-    })),
-  ).current;
 
-  const visible = useMemo(() => BRAND.slice(0, typedCount), [typedCount]);
+  const podScale = useRef(new Animated.Value(0.72)).current;
+  const podOpacity = useRef(new Animated.Value(0)).current;
+  const podY = useRef(new Animated.Value(18)).current;
+  const brandOpacity = useRef(new Animated.Value(0)).current;
+  const brandY = useRef(new Animated.Value(10)).current;
+  const tagOpacity = useRef(new Animated.Value(0)).current;
+  const screenOpacity = useRef(new Animated.Value(1)).current;
+  const glow = useRef(new Animated.Value(0.35)).current;
 
   useEffect(() => {
-    if (typedCount >= BRAND.length) {
-      const hold = setTimeout(() => setSplitting(true), HOLD_MS);
-      return () => clearTimeout(hold);
-    }
+    const ease = Easing.out(Easing.cubic);
 
-    const timer = setTimeout(() => {
-      setTypedCount((c) => c + 1);
-    }, TYPE_MS);
-
-    return () => clearTimeout(timer);
-  }, [typedCount]);
-
-  useEffect(() => {
-    if (!splitting) return;
-
-    const animations = pieceAnims.map((anim, index) =>
-      Animated.parallel([
-        Animated.timing(anim.y, {
-          toValue: 18 + (index % 3) * 14,
-          duration: SPLIT_MS,
-          delay: index * 35,
-          easing: Easing.out(Easing.cubic),
+    // Soft glow pulse (like warm farm light)
+    const pulse = Animated.loop(
+      Animated.sequence([
+        Animated.timing(glow, {
+          toValue: 0.7,
+          duration: 1400,
+          easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
-        Animated.timing(anim.opacity, {
-          toValue: 0,
-          duration: SPLIT_MS,
-          delay: index * 35,
-          useNativeDriver: true,
-        }),
-        Animated.timing(anim.rotate, {
-          toValue: index % 2 === 0 ? 1 : -1,
-          duration: SPLIT_MS,
-          delay: index * 35,
+        Animated.timing(glow, {
+          toValue: 0.35,
+          duration: 1400,
+          easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
       ]),
     );
 
-    Animated.stagger(20, animations).start(({ finished }) => {
-      if (finished) hideSplash();
-    });
-  }, [splitting, hideSplash, pieceAnims]);
+    // Entrance (~1.6s)
+    Animated.sequence([
+      Animated.parallel([
+        Animated.timing(podOpacity, {
+          toValue: 1,
+          duration: 700,
+          easing: ease,
+          useNativeDriver: true,
+        }),
+        Animated.timing(podScale, {
+          toValue: 1,
+          duration: 900,
+          easing: ease,
+          useNativeDriver: true,
+        }),
+        Animated.timing(podY, {
+          toValue: 0,
+          duration: 900,
+          easing: ease,
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.parallel([
+        Animated.timing(brandOpacity, {
+          toValue: 1,
+          duration: 650,
+          easing: ease,
+          useNativeDriver: true,
+        }),
+        Animated.timing(brandY, {
+          toValue: 0,
+          duration: 650,
+          easing: ease,
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.timing(tagOpacity, {
+        toValue: 1,
+        duration: 500,
+        easing: ease,
+        useNativeDriver: true,
+      }),
+    ]).start();
+
+    pulse.start();
+
+    // Hold, then fade out and leave (~5s total)
+    const leave = setTimeout(() => {
+      pulse.stop();
+      Animated.timing(screenOpacity, {
+        toValue: 0,
+        duration: 480,
+        easing: Easing.in(Easing.quad),
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (finished) hideSplash();
+      });
+    }, SPLASH_MS - 480);
+
+    return () => {
+      clearTimeout(leave);
+      pulse.stop();
+    };
+  }, [
+    hideSplash,
+    podScale,
+    podOpacity,
+    podY,
+    brandOpacity,
+    brandY,
+    tagOpacity,
+    screenOpacity,
+    glow,
+  ]);
 
   return (
-    <View style={styles.container}>
+    <Animated.View style={[styles.container, { opacity: screenOpacity }]}>
       <StatusBar style="light" />
-      <View style={styles.logoRow}>
-        <CocoaPodIcon size={48} />
-        <View style={styles.brandRow}>
-          {splitting
-            ? BRAND.split('').map((char, index) => {
-                const anim = pieceAnims[index];
-                const rotate = anim.rotate.interpolate({
-                  inputRange: [-1, 1],
-                  outputRange: ['-18deg', '18deg'],
-                });
-                return (
-                  <Animated.Text
-                    key={`${char}-${index}`}
-                    style={[
-                      styles.brand,
-                      {
-                        opacity: anim.opacity,
-                        transform: [
-                          { translateY: anim.y },
-                          { rotate },
-                        ],
-                      },
-                    ]}
-                  >
-                    {char}
-                  </Animated.Text>
-                );
-              })
-            : (
-              <Text style={styles.brand}>
-                {visible}
-                <Text style={styles.caret}>
-                  {typedCount < BRAND.length ? '|' : ''}
-                </Text>
-              </Text>
-            )}
-        </View>
+
+      <Animated.View style={[styles.glow, { opacity: glow }]} />
+
+      <View style={styles.center}>
+        <Animated.View
+          style={[
+            styles.podWrap,
+            {
+              opacity: podOpacity,
+              transform: [{ translateY: podY }, { scale: podScale }],
+            },
+          ]}
+        >
+          <CocoaPodIcon size={72} color={colors.white} />
+        </Animated.View>
+
+        <Animated.Text
+          style={[
+            styles.brand,
+            {
+              opacity: brandOpacity,
+              transform: [{ translateY: brandY }],
+            },
+          ]}
+        >
+          HuskerAI
+        </Animated.Text>
+
+        {/* <Animated.Text style={[styles.tagline, { opacity: tagOpacity }]}>
+          From husk to value
+        </Animated.Text> */}
       </View>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -122,24 +167,32 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  logoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
+  glow: {
+    position: 'absolute',
+    width: scale(240),
+    height: scale(240),
+    borderRadius: scale(160),
+    backgroundColor: 'rgba(183,227,59,0.16)',
   },
-  brandRow: {
-    flexDirection: 'row',
+  center: {
     alignItems: 'center',
+    paddingHorizontal: scale(28),
+  },
+  podWrap: {
+    marginBottom: verticalScale(18),
   },
   brand: {
     color: colors.white,
-    fontSize: moderateScale(40),
+    fontSize: moderateScale(36),
     fontWeight: '800',
-    letterSpacing: -0.8,
-    includeFontPadding: false,
+    letterSpacing: 0.2,
+    textAlign: 'center',
   },
-  caret: {
-    color: colors.cta,
-    fontWeight: '400',
+  tagline: {
+    marginTop: verticalScale(10),
+    color: 'rgba(255,255,255,0.72)',
+    fontSize: moderateScale(15),
+    fontWeight: '500',
+    textAlign: 'center',
   },
 });
