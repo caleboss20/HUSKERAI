@@ -1,0 +1,3 @@
+app:
+  mail:
+    dev-log-otp: false
