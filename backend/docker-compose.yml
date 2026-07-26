@@ -1,0 +1,85 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: huskerai
+      POSTGRES_USER: huskerai
+      POSTGRES_PASSWORD: huskerai
+    ports:
+      # Host port 5433 (not the default 5432) to avoid colliding with any Postgres
+      # already running natively on the dev machine. Container-internal port stays 5432,
+      # so service-to-service traffic inside Compose (the `docker` profile) is unaffected.
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U huskerai -d huskerai"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: huskerai
+      MINIO_ROOT_PASSWORD: huskerai123
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 huskerai huskerai123 &&
+      mc mb -p local/husker-scans &&
+      mc anonymous set download local/husker-scans
+      "
+
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@huskerai.app
+      PGADMIN_DEFAULT_PASSWORD: huskerai
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+    ports:
+      - "5050:80"
+    depends_on:
+      - postgres
+
+  backend:
+    build: .
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_URL: jdbc:postgresql://postgres:5432/huskerai
+      DB_USERNAME: huskerai
+      DB_PASSWORD: huskerai
+      STORAGE_ENDPOINT: http://minio:9000
+      STORAGE_ACCESS_KEY: huskerai
+      STORAGE_SECRET_KEY: huskerai123
+      STORAGE_BUCKET: husker-scans
+      JWT_SECRET: change-this-development-only-secret-key-must-be-at-least-256-bits-long
+      ADMIN_SEED_EMAIL: admin@huskerai.app
+      ADMIN_SEED_PASSWORD: ChangeMe123!
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  minio_data:

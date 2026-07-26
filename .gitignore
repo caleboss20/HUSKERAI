@@ -45,3 +45,12 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# AI model training data - large binaries, not app source. Real Grade C field photos are
+# backed up separately; Grade A/B proxy images are regenerable via model/select_kaggle_proxy_images.py.
+# See model/README.md.
+model/data/
+model/*.zip
+model/__pycache__/
+**/__pycache__/
+*.pyc
