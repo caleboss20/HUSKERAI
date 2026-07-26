@@ -50,35 +50,37 @@ export function EndBuyerCategoryScreen({ navigation }: Props) {
         </Pressable>
       </View>
 
-      <Text style={styles.title}>What kind of buyer?</Text>
-      <Text style={styles.sub}>
-        Pick one so we show the products and tips you need.
-      </Text>
+      <View style={styles.body}>
+        <Text style={styles.title}>What kind of buyer?</Text>
+        <Text style={styles.sub}>
+          Pick one so we show the products and tips you need.
+        </Text>
 
-      <View style={styles.list}>
-        {END_BUYER_CATEGORIES.map((cat) => {
-          const active = selected === cat.id;
-          return (
-            <Pressable
-              key={cat.id}
-              style={[styles.row, active && styles.rowActive]}
-              onPress={() => setSelected(cat.id)}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: active }}
-            >
-              <View style={styles.rowCopy}>
-                <Text style={[styles.rowTitle, active && styles.rowTitleActive]}>
-                  {cat.title}
-                </Text>
-                <Text style={styles.rowBlurb}>{cat.blurb}</Text>
-              </View>
-              <View style={[styles.radio, active && styles.radioActive]} />
-            </Pressable>
-          );
-        })}
+        <View style={styles.list}>
+          {END_BUYER_CATEGORIES.map((cat) => {
+            const active = selected === cat.id;
+            return (
+              <Pressable
+                key={cat.id}
+                style={[styles.row, active && styles.rowActive]}
+                onPress={() => setSelected(cat.id)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active }}
+              >
+                <View style={styles.rowCopy}>
+                  <Text style={[styles.rowTitle, active && styles.rowTitleActive]}>
+                    {cat.title}
+                  </Text>
+                  <Text style={styles.rowBlurb}>{cat.blurb}</Text>
+                </View>
+                <View style={[styles.radio, active && styles.radioActive]} />
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
 
-      <View style={{ paddingBottom: insets.bottom + verticalScale(12) }}>
+      <View style={[styles.footer, { paddingBottom: insets.bottom + verticalScale(12) }]}>
         <PrimaryCtaButton
           label="Continue"
           onPress={() => completeEndBuyerCategory(selected)}
@@ -93,10 +95,10 @@ function makeStyles(theme: AppTheme) {
     root: {
       flex: 1,
       backgroundColor: theme.bg,
-      paddingHorizontal: scale(20),
     },
     topBar: {
       marginBottom: verticalScale(8),
+      paddingHorizontal: scale(20),
     },
     backBtn: {
       width: moderateScale(40),
@@ -105,6 +107,10 @@ function makeStyles(theme: AppTheme) {
       backgroundColor: theme.bgMuted,
       alignItems: 'center',
       justifyContent: 'center',
+    },
+    body: {
+      flex: 1,
+      paddingHorizontal: scale(20),
     },
     title: {
       color: theme.text,
@@ -122,6 +128,9 @@ function makeStyles(theme: AppTheme) {
     list: {
       flex: 1,
       gap: verticalScale(10),
+    },
+    footer: {
+      paddingTop: verticalScale(8),
     },
     row: {
       flexDirection: 'row',
@@ -145,7 +154,7 @@ function makeStyles(theme: AppTheme) {
       fontWeight: '800',
     },
     rowTitleActive: {
-      color: theme.ctaText,
+      color: theme.text,
     },
     rowBlurb: {
       marginTop: 2,
@@ -161,7 +170,7 @@ function makeStyles(theme: AppTheme) {
       borderColor: theme.textMuted,
     },
     radioActive: {
-      borderColor: theme.ctaText,
+      borderColor: theme.cta,
       backgroundColor: theme.cta,
     },
   });

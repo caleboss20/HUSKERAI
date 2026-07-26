@@ -22,9 +22,7 @@ import { getEndBuyerCategory } from '../data/endBuyerCategories';
 import { getRolePermissions } from '../data/rolePermissions';
 import { navigationRef } from '../navigation/MainStackNavigator';
 import type { TabParamList } from '../navigation/types';
-import type { UserRole } from '../types';
-import { loadListingDraft } from '../utils/listingDraft';
-import { getUnreadNotifCount } from '../utils/notifications';
+import type { EndBuyerCategory, UserRole } from '../types';
 
 type TabNav = BottomTabNavigationProp<TabParamList, 'Home'>;
 
@@ -42,6 +40,285 @@ type TipCard = {
   blurb: string;
   image: number;
 };
+
+const IMG_HUSKS = require('../../assets/images/husks.png');
+const IMG_BULK = require('../../assets/images/tip-bulk-bags.png');
+const IMG_DRY = require('../../assets/images/tip-dry-husks.png');
+const IMG_MILL = require('../../assets/images/manufacturer-plant.png');
+const IMG_DRYING = require('../../assets/images/manufacturer-husk-drying.png');
+const IMG_FEED = require('../../assets/images/cocoa-bag.png');
+const IMG_BIOCHAR = require('../../assets/images/manufacturer-drying.png');
+const IMG_BUYER = require('../../assets/images/role-end-buyer.png');
+const IMG_HUSK_SPOTTED = require('../../assets/images/husk-pile-spotted.png');
+const IMG_FARMER_IMPACT = require('../../assets/images/farmer-husk-impact.png');
+const IMG_POD_OPEN = require('../../assets/images/husk-pod-opening.png');
+const IMG_INDUSTRY = require('../../assets/images/koa-facility.png');
+const IMG_HUSK_COLOR = require('../../assets/images/koa-husk-pile.png');
+const IMG_COSMETICS = require('../../assets/images/industry-cosmetics.png');
+const IMG_POTASH = require('../../assets/images/industry-potash.png');
+const IMG_BLACK_SOAP = require('../../assets/images/industry-black-soap.png');
+const IMG_BIOCHAR_HAND = require('../../assets/images/industry-biochar.png');
+const IMG_POD_BREAKER = require('../../assets/images/industry-pod-breaker.png');
+
+type IndustryCard = {
+  id: string;
+  title: string;
+  blurb: string;
+  /** Optional — add when you supply industry photos */
+  image?: number;
+};
+
+/** Industries that turn farmer husks into products — farmer dashboard only */
+const HUSK_INDUSTRIES: IndustryCard[] = [
+  {
+    id: 'cosmetics',
+    title: 'Cosmetics & cleaning',
+    blurb: 'MorePlex, McHan & SkinVive turn husk potash into soaps and skincare.',
+    image: IMG_COSMETICS,
+  },
+  {
+    id: 'biochar',
+    title: 'Biochar & soil',
+    blurb: 'Koa, Asaase Pa & ofi lock carbon and improve farm soils.',
+    image: IMG_BIOCHAR_HAND,
+  },
+  {
+    id: 'industrial',
+    title: 'Industrial potash',
+    blurb: 'OPC scales husks into commercial potassium carbonate.',
+    image: IMG_POTASH,
+  },
+  {
+    id: 'machinery',
+    title: 'Farm machinery',
+    blurb: 'Husk Technologies rents pod-breakers for clean husk supply.',
+    image: IMG_POD_BREAKER,
+  },
+  {
+    id: 'carbon',
+    title: 'Carbon removal',
+    blurb: 'Carboneers & atmosfair turn husks into credit-ready biochar.',
+    image: IMG_BIOCHAR_HAND,
+  },
+  {
+    id: 'soap',
+    title: 'Black soap & CRIG',
+    blurb:
+      'Traditional Ghanaian black soap — deep-pore cleansing that helps acne and dry, cracked skin. CRIG and local brands craft it from husk potash.',
+    image: IMG_BLACK_SOAP,
+  },
+];
+
+function tipsForRole(
+  role: UserRole,
+  endBuyerCategory: EndBuyerCategory,
+): { sectionTitle: string; tips: TipCard[] } {
+  if (role === 'manufacturer') {
+    return {
+      sectionTitle: 'Processing tips',
+      tips: [
+        {
+          id: 'm1',
+          title: 'Buy dry Grade A–B lots',
+          blurb: 'Lower moisture husks mill cleaner and store longer.',
+          image: IMG_DRYING,
+        },
+        {
+          id: 'm2',
+          title: 'Match feed or biochar lines',
+          blurb: 'Grade and moisture decide feed mash vs biochar yield.',
+          image: IMG_MILL,
+        },
+        {
+          id: 'm3',
+          title: 'List finished bags clearly',
+          blurb: 'End buyers search by product type — name poultry, pig, or biochar.',
+          image: IMG_FEED,
+        },
+      ],
+    };
+  }
+
+  if (role === 'end_buyer') {
+    switch (endBuyerCategory) {
+      case 'poultry_farmer':
+        return {
+          sectionTitle: 'For poultry farms',
+          tips: [
+            {
+              id: 'e1',
+              title: 'Ask for poultry mash',
+              blurb: 'Look for husk-based poultry feed labeled for layers or broilers.',
+              image: IMG_FEED,
+            },
+            {
+              id: 'e2',
+              title: 'Check moisture & ash',
+              blurb: 'Drier, cleaner bags keep birds healthier and reduce waste.',
+              image: IMG_DRY,
+            },
+            {
+              id: 'e3',
+              title: 'Plan steady weekly bags',
+              blurb: 'Message mills early so supply matches your flock schedule.',
+              image: IMG_BUYER,
+            },
+          ],
+        };
+      case 'pig_rearer':
+        return {
+          sectionTitle: 'For pig rearers',
+          tips: [
+            {
+              id: 'e1',
+              title: 'Choose pig concentrate',
+              blurb: 'Fermented or dry husk feed works best for growing herds.',
+              image: IMG_FEED,
+            },
+            {
+              id: 'e2',
+              title: 'Buy bulk when you can',
+              blurb: 'Mills often discount larger bag counts for regular buyers.',
+              image: IMG_BULK,
+            },
+            {
+              id: 'e3',
+              title: 'Confirm delivery windows',
+              blurb: 'Agree pickup or drop-off so feed never runs out mid-cycle.',
+              image: IMG_BUYER,
+            },
+          ],
+        };
+      case 'goat_sheep_rearer':
+        return {
+          sectionTitle: 'For small stock',
+          tips: [
+            {
+              id: 'e1',
+              title: 'Pick ruminant-ready mix',
+              blurb: 'Ask mills for goat/sheep husk blends, not poultry mash.',
+              image: IMG_FEED,
+            },
+            {
+              id: 'e2',
+              title: 'Use dry fiber for paddocks',
+              blurb: 'Dried husk roughage helps when pasture is thin.',
+              image: IMG_DRY,
+            },
+            {
+              id: 'e3',
+              title: 'Compare nearby mills',
+              blurb: 'Nearby listings cut transport cost for frequent top-ups.',
+              image: IMG_BUYER,
+            },
+          ],
+        };
+      case 'fish_farmer':
+        return {
+          sectionTitle: 'For fish farms',
+          tips: [
+            {
+              id: 'e1',
+              title: 'Ask for aqua feed blends',
+              blurb: 'Fine, low-ash husk products protect pond water quality.',
+              image: IMG_FEED,
+            },
+            {
+              id: 'e2',
+              title: 'Prefer clean processed lots',
+              blurb: 'Avoid dusty bags that cloud water or clog systems.',
+              image: IMG_MILL,
+            },
+            {
+              id: 'e3',
+              title: 'Lock in regular supply',
+              blurb: 'Message manufacturers before stocking peaks.',
+              image: IMG_BUYER,
+            },
+          ],
+        };
+      case 'crop_gardener':
+        return {
+          sectionTitle: 'For crop growers',
+          tips: [
+            {
+              id: 'e1',
+              title: 'Buy biochar by the bag',
+              blurb: 'Husk biochar improves soil moisture and nutrient hold.',
+              image: IMG_BIOCHAR,
+            },
+            {
+              id: 'e2',
+              title: 'Mix compost with husks',
+              blurb: 'Ask mills for compost blends ready for beds and mulch.',
+              image: IMG_HUSKS,
+            },
+            {
+              id: 'e3',
+              title: 'Store bags dry',
+              blurb: 'Keep biochar and compost off wet floors before spreading.',
+              image: IMG_DRY,
+            },
+          ],
+        };
+      default:
+        return {
+          sectionTitle: 'Buying tips',
+          tips: [
+            {
+              id: 'e1',
+              title: 'Match product to your use',
+              blurb: 'Feed, biochar, and concentrates serve different jobs — filter by type.',
+              image: IMG_FEED,
+            },
+            {
+              id: 'e2',
+              title: 'Compare mill ratings',
+              blurb: 'Verified manufacturers with clear prices are safer first buys.',
+              image: IMG_MILL,
+            },
+            {
+              id: 'e3',
+              title: 'Message before you order',
+              blurb: 'Confirm grade, bags, and delivery so nothing surprises you.',
+              image: IMG_BUYER,
+            },
+          ],
+        };
+    }
+  }
+
+  // farmer (default)
+  return {
+    sectionTitle: 'Valorization tips',
+    tips: [
+      {
+        id: '1',
+        title: 'Sell Grade A fresh for feed',
+        blurb: 'Feed mills pay more for fresh, high-quality Grade A husks.',
+        image: IMG_HUSK_COLOR,
+      },
+      {
+        id: '2',
+        title: 'Scan before you sell',
+        blurb: 'AI grades quality so you can price with confidence.',
+        image: IMG_POD_OPEN,
+      },
+      {
+        id: '3',
+        title: 'Buyers need volume',
+        blurb: 'Manufacturers pay more for bulk lots from several farms.',
+        image: IMG_FARMER_IMPACT,
+      },
+      {
+        id: '4',
+        title: 'Keep husks clean & sorted',
+        blurb: 'Separate wet or spotted pods so mills can pay Grade A rates.',
+        image: IMG_HUSK_SPOTTED,
+      },
+    ],
+  };
+}
 
 function marketCopyForRole(
   role: UserRole,
@@ -82,27 +359,6 @@ function marketCopyForRole(
   };
 }
 
-const TIPS: TipCard[] = [
-  {
-    id: '1',
-    title: 'Sell Grade A fresh for feed',
-    blurb: 'Feed mills pay more for fresh, high-quality Grade A husks.',
-    image: require('../../assets/images/myhusk.png'),
-  },
-  {
-    id: '2',
-    title: 'Scan before you sell',
-    blurb: 'AI grades quality so you can price with confidence.',
-    image: require('../../assets/images/tip-scan-husk.png'),
-  },
-  {
-    id: '3',
-    title: 'Buyers need volume',
-    blurb: 'Manufacturers pay more for bulk lots from several farms.',
-    image: require('../../assets/images/tip-bulk-bags.png'),
-  },
-];
-
 function initials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'H';
@@ -137,12 +393,12 @@ export default function Dashboard() {
   const [notifCount, setNotifCount] = useState(0);
   const [draftBanner, setDraftBanner] = useState(false);
 
-  useFocusEffect(
-    useCallback(() => {
-      void getUnreadNotifCount().then(setNotifCount);
-      void loadListingDraft().then((d) => setDraftBanner(Boolean(d?.title || d?.imageUri)));
-    }, []),
-  );
+  // useFocusEffect(
+  //   useCallback(() => {
+  //     void getUnreadNotifCount().then(setNotifCount);
+  //     void loadListingDraft().then((d) => setDraftBanner(Boolean(d?.title || d?.imageUri)));
+  //   }, []),
+  // );
 
   const goToMarketSearch = () => {
     const q = searchQuery.trim();
@@ -152,6 +408,10 @@ export default function Dashboard() {
   const endBuyer = getEndBuyerCategory(endBuyerCategory);
   const perms = getRolePermissions(userRole, endBuyerCategory);
   const marketCopy = marketCopyForRole(userRole, endBuyer?.title);
+  const tipPack = useMemo(
+    () => tipsForRole(userRole, endBuyerCategory),
+    [userRole, endBuyerCategory],
+  );
 
   const grid: GridItem[] = [
     ...(perms.canScanHusks
@@ -217,79 +477,88 @@ export default function Dashboard() {
     <View style={styles.root}>
       <StatusBar style="light" />
 
-      <View style={[styles.header, { paddingTop: insets.top + verticalScale(8) }]}>
-        <View style={styles.headerTop}>
-          <Pressable
-            style={styles.brandRow}
-            onPress={() => setDrawerOpen(true)}
-            accessibilityRole="button"
-            accessibilityLabel="Open profile menu"
-          >
-            <View style={styles.logoMark}>
-              {avatarUri ? (
-                <Image source={{ uri: avatarUri }} style={styles.logoAvatar} />
-              ) : (
-                <Text style={styles.logoInitials}>{avatarInitials}</Text>
-              )}
-            </View>
-            <View style={styles.greetingCol}>
-              <Text style={styles.greetingLine}>{dayGreeting}</Text>
-              <Text style={styles.nameLine} numberOfLines={1}>
-                {displayTitle}
-              </Text>
-            </View>
-          </Pressable>
-          <View style={styles.headerActions}>
-            <Pressable
-              style={styles.iconBtn}
-              onPress={() => goToChat()}
-              accessibilityLabel="Messages"
-            >
-              <Ionicons name="chatbubble-ellipses-outline" size={moderateScale(20)} color={theme.splashText} />
-            </Pressable>
-            <Pressable
-              style={styles.iconBtn}
-              onPress={() => {
-                if (navigationRef.isReady()) navigationRef.navigate('Notifications');
-              }}
-              accessibilityLabel="Notifications"
-            >
-              <Ionicons name="notifications-outline" size={moderateScale(20)} color={theme.splashText} />
-              {notifCount > 0 ? (
-                <View style={styles.notifBadge}>
-                  <Text style={styles.notifBadgeText}>
-                    {notifCount > 9 ? '9+' : String(notifCount)}
-                  </Text>
-                </View>
-              ) : null}
-            </Pressable>
-          </View>
-        </View>
-
-        <View style={styles.searchWrap}>
-          <Pressable
-            onPress={goToMarketSearch}
-            accessibilityLabel="Search marketplace"
-            hitSlop={8}
-          >
-            <Ionicons name="search" size={moderateScale(16)} color={theme.textMuted} />
-          </Pressable>
-          <TextInput
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Search husks, buyers, tips…"
-            placeholderTextColor={theme.textMuted}
-            style={styles.searchInput}
-            returnKeyType="search"
-            onSubmitEditing={goToMarketSearch}
-          />
-        </View>
-      </View>
-
       <ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
       >
+        <View style={[styles.header, { paddingTop: insets.top + verticalScale(8) }]}>
+          <View style={styles.headerTop}>
+            <Pressable
+              style={styles.brandRow}
+              onPress={() => setDrawerOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Open profile menu"
+            >
+              <View style={styles.logoMark}>
+                {avatarUri ? (
+                  <Image source={{ uri: avatarUri }} style={styles.logoAvatar} />
+                ) : (
+                  <Text style={styles.logoInitials}>{avatarInitials}</Text>
+                )}
+              </View>
+              <View style={styles.greetingCol}>
+                <Text style={styles.greetingLine}>{dayGreeting}</Text>
+                <Text style={styles.nameLine} numberOfLines={1}>
+                  {displayTitle}
+                </Text>
+              </View>
+            </Pressable>
+            <View style={styles.headerActions}>
+              <Pressable
+                style={styles.iconBtn}
+                onPress={() => goToChat()}
+                accessibilityLabel="Messages"
+              >
+                <Ionicons
+                  name="chatbubble-ellipses-outline"
+                  size={moderateScale(20)}
+                  color={theme.splashText}
+                />
+              </Pressable>
+              <Pressable
+                style={styles.iconBtn}
+                onPress={() => {
+                  if (navigationRef.isReady()) navigationRef.navigate('Notifications');
+                }}
+                accessibilityLabel="Notifications"
+              >
+                <Ionicons
+                  name="notifications-outline"
+                  size={moderateScale(20)}
+                  color={theme.splashText}
+                />
+                {notifCount > 0 ? (
+                  <View style={styles.notifBadge}>
+                    <Text style={styles.notifBadgeText}>
+                      {notifCount > 9 ? '9+' : String(notifCount)}
+                    </Text>
+                  </View>
+                ) : null}
+              </Pressable>
+            </View>
+          </View>
+
+          <View style={styles.searchWrap}>
+            <Pressable
+              onPress={goToMarketSearch}
+              accessibilityLabel="Search marketplace"
+              hitSlop={8}
+            >
+              <Ionicons name="search" size={moderateScale(16)} color={theme.textMuted} />
+            </Pressable>
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Search husks, buyers, tips…"
+              placeholderTextColor={theme.textMuted}
+              style={styles.searchInput}
+              returnKeyType="search"
+              onSubmitEditing={goToMarketSearch}
+            />
+          </View>
+        </View>
+
+        <View style={styles.scrollBody}>
         {draftBanner && perms.canCreateListing ? (
           <Pressable
             style={styles.draftBanner}
@@ -314,7 +583,7 @@ export default function Dashboard() {
             accessibilityLabel="Scan cocoa husks with AI"
           >
             <Image
-              source={require('../../assets/images/husks.png')}
+              source={require('../../assets/images/farmer-husk-impact.png')}
               style={styles.heroImage}
               resizeMode="cover"
             />
@@ -339,7 +608,7 @@ export default function Dashboard() {
             accessibilityLabel="Open marketplace"
           >
             <Image
-              source={require('../../assets/images/farmerinfarm.png')}
+              source={require('../../assets/images/farmer-husk-impact.png')}
               style={styles.heroImage}
               resizeMode="cover"
             />
@@ -375,7 +644,7 @@ export default function Dashboard() {
         </View>
 
         <View style={styles.sectionRow}>
-          <Text style={styles.sectionTitle}>Valorization tips</Text>
+          <Text style={styles.sectionTitle}>{tipPack.sectionTitle}</Text>
           <Pressable onPress={() => goToChat()}>
             <Text style={styles.seeAll}>See all</Text>
           </Pressable>
@@ -386,7 +655,7 @@ export default function Dashboard() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.tipsRow}
         >
-          {TIPS.map((tip) => (
+          {tipPack.tips.map((tip) => (
             <Pressable
               key={tip.id}
               style={styles.tipCard}
@@ -403,6 +672,70 @@ export default function Dashboard() {
           ))}
         </ScrollView>
 
+        {userRole === 'farmer' ? (
+          <>
+            <View style={[styles.sectionRow, styles.industrySection]}>
+              <Text style={styles.sectionTitle}>Industries using husks</Text>
+              <Pressable onPress={() => goToChat()}>
+                <Text style={styles.seeAll}>Ask AI</Text>
+              </Pressable>
+            </View>
+            <Text style={styles.industryIntro}>
+              Real Ghana companies buy cocoa pod husks for biochar, potash cosmetics,
+              soap, carbon credits, and farm machinery — not waste.
+            </Text>
+
+            <Pressable style={styles.industryHero} onPress={() => goToChat()}>
+              <Image
+                source={IMG_INDUSTRY}
+                style={styles.industryHeroImage}
+                resizeMode="cover"
+              />
+              <View style={styles.industryHeroScrim} />
+              <View style={styles.industryHeroCopy}>
+                <Text style={styles.industryHeroEyebrow}>KOA IMPACT</Text>
+                <Text style={styles.industryHeroTitle}>
+                  Ghana plants turning husks into value
+                </Text>
+                <Text style={styles.industryHeroSub}>
+                  Companies like Koa upcycle cocoa waste into biochar and more.
+                </Text>
+              </View>
+            </Pressable>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.industryRow}
+              style={styles.industryRowWrap}
+            >
+              {HUSK_INDUSTRIES.map((item) => (
+                <Pressable
+                  key={item.id}
+                  style={styles.industryCard}
+                  onPress={() => goToChat()}
+                >
+                  <View style={styles.industryMedia}>
+                    {item.image ? (
+                      <Image
+                        source={item.image}
+                        style={styles.industryMediaImage}
+                        resizeMode="cover"
+                      />
+                    ) : null}
+                  </View>
+                  <View style={styles.industryBody}>
+                    <Text style={styles.industryTitle}>{item.title}</Text>
+                    <Text style={styles.industryBlurb} numberOfLines={3}>
+                      {item.blurb}
+                    </Text>
+                  </View>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </>
+        ) : null}
+
         <View style={styles.marketBanner}>
           <View style={styles.marketCopy}>
             <Text style={styles.marketTitle}>{marketCopy.bannerTitle}</Text>
@@ -414,6 +747,7 @@ export default function Dashboard() {
           >
             <Text style={styles.marketBtnText}>{marketCopy.bannerCta}</Text>
           </Pressable>
+        </View>
         </View>
       </ScrollView>
 
@@ -434,6 +768,7 @@ function makeStyles(theme: AppTheme) {
       paddingBottom: verticalScale(14),
       borderBottomLeftRadius: moderateScale(20),
       borderBottomRightRadius: moderateScale(20),
+      marginBottom: verticalScale(4),
     },
     headerTop: {
       flexDirection: 'row',
@@ -559,9 +894,11 @@ function makeStyles(theme: AppTheme) {
       paddingVertical: 0,
     },
     scroll: {
+      paddingBottom: verticalScale(28),
+    },
+    scrollBody: {
       paddingHorizontal: scale(16),
       paddingTop: verticalScale(16),
-      paddingBottom: verticalScale(28),
     },
     hero: {
       height: verticalScale(168),
@@ -694,8 +1031,101 @@ function makeStyles(theme: AppTheme) {
       paddingTop: verticalScale(4),
       paddingBottom: verticalScale(12),
     },
-    marketBanner: {
+    industryIntro: {
+      color: theme.textSecondary,
+      fontSize: moderateScale(13),
+      lineHeight: moderateScale(20),
+      marginTop: verticalScale(2),
+      marginBottom: verticalScale(18),
+    },
+    industrySection: {
       marginTop: verticalScale(18),
+    },
+    industryHero: {
+      height: verticalScale(148),
+      borderRadius: moderateScale(16),
+      overflow: 'hidden',
+      marginBottom: 0,
+      backgroundColor: theme.bgElevated,
+    },
+    industryHeroImage: {
+      ...StyleSheet.absoluteFillObject,
+      width: '100%',
+      height: '100%',
+    },
+    industryHeroScrim: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: 'rgba(10, 16, 4, 0.58)',
+    },
+    industryHeroCopy: {
+      flex: 1,
+      justifyContent: 'flex-end',
+      padding: scale(16),
+    },
+    industryHeroEyebrow: {
+      color: theme.cta,
+      fontSize: moderateScale(10),
+      fontWeight: '700',
+      letterSpacing: 1.1,
+      marginBottom: verticalScale(6),
+    },
+    industryHeroTitle: {
+      color: '#FFFFFF',
+      fontSize: moderateScale(17),
+      fontWeight: '700',
+      marginBottom: verticalScale(6),
+      lineHeight: moderateScale(22),
+    },
+    industryHeroSub: {
+      color: 'rgba(255,255,255,0.82)',
+      fontSize: moderateScale(13),
+      lineHeight: moderateScale(18),
+    },
+    industryRowWrap: {
+      marginTop: verticalScale(28),
+    },
+    industryRow: {
+      gap: scale(18),
+      paddingTop: verticalScale(10),
+      paddingBottom: verticalScale(12),
+      paddingRight: scale(12),
+    },
+    industryCard: {
+      width: scale(248),
+      backgroundColor: theme.bgElevated,
+      borderRadius: moderateScale(18),
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.border,
+      overflow: 'hidden',
+    },
+    industryMedia: {
+      height: verticalScale(140),
+      backgroundColor: theme.bgMuted,
+    },
+    industryMediaImage: {
+      width: '100%',
+      height: '100%',
+    },
+    industryBody: {
+      paddingHorizontal: scale(18),
+      paddingTop: verticalScale(18),
+      paddingBottom: verticalScale(20),
+      gap: verticalScale(10),
+    },
+    industryTitle: {
+      color: theme.text,
+      fontSize: moderateScale(16),
+      fontWeight: '700',
+      letterSpacing: -0.2,
+    },
+    industryBlurb: {
+      color: theme.textSecondary,
+      fontSize: moderateScale(13),
+      lineHeight: moderateScale(20),
+      fontWeight: '400',
+    },
+    marketBanner: {
+      marginTop: verticalScale(28),
       backgroundColor: theme.splash,
       borderRadius: moderateScale(16),
       padding: scale(14),

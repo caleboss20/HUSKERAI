@@ -39,7 +39,14 @@ import { openPhone, openWhatsApp } from '../utils/contact';
 
 type TabDef = { key: string; label: string };
 
-const FILTER_REGIONS = ['Ashanti', 'Greater Accra', 'Western', 'Bono'] as const;
+const FILTER_REGIONS = [
+  'Ashanti',
+  'Greater Accra',
+  'Western',
+  'Central',
+  'Volta',
+  'Eastern',
+] as const;
 const FILTER_GRADES = ['A', 'B', 'C'] as const;
 const FILTER_MAX_PRICES = [40, 50, 80] as const;
 
@@ -65,7 +72,7 @@ function tabsForRole(role: UserRole): TabDef[] {
   }
   // farmer
   return [
-    { key: 'all', label: 'Manufacturers buying' },
+    { key: 'all', label: 'Companies buying' },
     { key: 'nearby', label: 'Nearby' },
     { key: 'mine', label: 'My husk listings' },
   ];
@@ -88,8 +95,8 @@ function titleForRole(
     };
   }
   return {
-    title: 'Sell husks',
-    sub: 'Manufacturers ready to buy your cocoa husks',
+    title: 'Husk buyers',
+    sub: 'Biochar, potash cosmetics, soap brands & industrial buyers',
   };
 }
 
@@ -323,6 +330,9 @@ export function MarketplaceScreen() {
                       style={styles.heroImage}
                       resizeMode="cover"
                     />
+                    <View style={styles.companyBadge}>
+                      <Text style={styles.companyBadgeText}>Company</Text>
+                    </View>
                     <View style={styles.ratingBadge}>
                       <Ionicons name="star" size={moderateScale(12)} color="#F5B301" />
                       <Text style={styles.ratingText}>{item.rating.toFixed(1)}</Text>
@@ -330,7 +340,7 @@ export function MarketplaceScreen() {
                     <View style={styles.locOverlay}>
                       <Ionicons name="location" size={moderateScale(12)} color="#FFFFFF" />
                       <Text style={styles.locText} numberOfLines={1}>
-                        {item.name}, {item.location}
+                        {item.location}
                       </Text>
                       {item.verified ? (
                         <Ionicons
@@ -344,25 +354,21 @@ export function MarketplaceScreen() {
                 </Pressable>
 
                 <View style={styles.cardBody}>
-                  <View style={styles.cardTitleRow}>
-                    <Text style={styles.cardTitle} numberOfLines={1}>
-                      {item.title}
-                    </Text>
-                    <Pressable
-                      style={styles.viewBtn}
-                      onPress={() => openBuyer(item.id)}
-                      accessibilityLabel="View buyer"
-                    >
-                      <Text style={styles.viewBtnText}>View</Text>
-                      <Ionicons
-                        name="chevron-forward"
-                        size={moderateScale(12)}
-                        color="#2F7D32"
-                      />
-                    </Pressable>
-                  </View>
+                  <Text style={styles.companyName} numberOfLines={1}>
+                    {item.name}
+                  </Text>
+                  <Text style={styles.cardTitle} numberOfLines={2}>
+                    {item.title}
+                  </Text>
+                  <Text style={styles.focusLine} numberOfLines={1}>
+                    {item.categories
+                      .slice(0, 3)
+                      .map((cat) => cat.label)
+                      .join('  ·  ')}
+                  </Text>
 
                   <View style={styles.priceRow}>
+                    <Text style={styles.priceLabel}>Buying at</Text>
                     <Text style={styles.marketRate}>{item.marketRate}</Text>
                     <Text style={styles.offerPrice}>{item.offer}</Text>
                     <Text style={styles.unitText}>({item.unit})</Text>
@@ -370,7 +376,7 @@ export function MarketplaceScreen() {
 
                   <View style={styles.actionsRow}>
                     <Pressable
-                      style={styles.secondaryBtn}
+                      style={[styles.actionBtn, styles.actionBtnSecondary]}
                       onPress={() => {
                         if (navigationRef.isReady()) {
                           navigationRef.navigate('CompanyChat', { buyerId: item.id });
@@ -378,11 +384,13 @@ export function MarketplaceScreen() {
                       }}
                       accessibilityLabel={`Message ${item.name}`}
                     >
-                      <Text style={styles.secondaryBtnText}>Message</Text>
+                      <Text style={[styles.actionBtnText, styles.actionBtnTextSecondary]}>
+                        Message
+                      </Text>
                     </Pressable>
                     {perms.canSellHusks ? (
                       <Pressable
-                        style={styles.primaryBtn}
+                        style={[styles.actionBtn, styles.actionBtnPrimary]}
                         onPress={() => {
                           if (navigationRef.isReady()) {
                             navigationRef.navigate('ConfirmSale', {
@@ -392,10 +400,26 @@ export function MarketplaceScreen() {
                         }}
                         accessibilityLabel={`Sell to ${item.name}`}
                       >
-                        <Text style={styles.primaryBtnText}>Sell now</Text>
+                        <Text style={[styles.actionBtnText, styles.actionBtnTextPrimary]}>
+                          Sell
+                        </Text>
                       </Pressable>
                     ) : null}
                   </View>
+
+                  <Pressable
+                    style={styles.viewProfileLink}
+                    onPress={() => openBuyer(item.id)}
+                    accessibilityLabel={`View profile for ${item.name}`}
+                    hitSlop={8}
+                  >
+                    <Text style={styles.viewProfileText}>View profile</Text>
+                    <Ionicons
+                      name="chevron-forward"
+                      size={moderateScale(16)}
+                      color={theme.accent}
+                    />
+                  </Pressable>
                 </View>
               </View>
             );
@@ -840,9 +864,10 @@ function makeStyles(theme: AppTheme) {
       borderColor: theme.cta,
     },
     list: {
-      paddingHorizontal: scale(16),
-      paddingTop: verticalScale(14),
-      gap: verticalScale(16),
+      paddingHorizontal: scale(20),
+      paddingTop: verticalScale(18),
+      paddingBottom: verticalScale(28),
+      gap: verticalScale(22),
     },
     card: {
       backgroundColor: theme.bgElevated,
@@ -850,9 +875,10 @@ function makeStyles(theme: AppTheme) {
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: theme.border,
       overflow: 'hidden',
+      marginHorizontal: scale(2),
     },
     imageWrap: {
-      height: verticalScale(168),
+      height: verticalScale(176),
       backgroundColor: theme.inputBg,
     },
     heroImage: {
@@ -912,24 +938,55 @@ function makeStyles(theme: AppTheme) {
       fontWeight: '600',
     },
     cardBody: {
-      paddingHorizontal: scale(14),
-      paddingTop: verticalScale(12),
-      paddingBottom: verticalScale(14),
+      paddingHorizontal: scale(18),
+      paddingTop: verticalScale(16),
+      paddingBottom: verticalScale(16),
+      gap: verticalScale(4),
+    },
+    companyBadge: {
+      position: 'absolute',
+      top: verticalScale(12),
+      left: scale(12),
+      backgroundColor: 'rgba(15,28,4,0.75)',
+      borderRadius: moderateScale(999),
+      paddingHorizontal: scale(10),
+      paddingVertical: verticalScale(4),
+    },
+    companyBadgeText: {
+      color: '#FFFFFF',
+      fontSize: moderateScale(10),
+      fontWeight: '800',
+      letterSpacing: 0.4,
+    },
+    companyName: {
+      color: theme.accent,
+      fontSize: moderateScale(12),
+      fontWeight: '800',
+      marginBottom: verticalScale(6),
+      letterSpacing: 0.2,
     },
     cardTitleRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: scale(10),
-      marginBottom: verticalScale(6),
+      marginBottom: verticalScale(8),
     },
     cardTitlePress: {
       flex: 1,
     },
     cardTitle: {
-      flex: 1,
       color: theme.text,
-      fontSize: moderateScale(16),
+      fontSize: moderateScale(15),
       fontWeight: '800',
+      marginBottom: verticalScale(6),
+      lineHeight: moderateScale(20),
+    },
+    focusLine: {
+      color: theme.textSecondary,
+      fontSize: moderateScale(12),
+      fontWeight: '500',
+      letterSpacing: 0.15,
+      marginBottom: verticalScale(14),
     },
     viewBtn: {
       flexDirection: 'row',
@@ -944,6 +1001,21 @@ function makeStyles(theme: AppTheme) {
     viewBtnText: {
       color: theme.accent,
       fontSize: moderateScale(11),
+      fontWeight: '700',
+    },
+    viewOutlineBtn: {
+      height: verticalScale(44),
+      paddingHorizontal: scale(12),
+      borderRadius: moderateScale(12),
+      borderWidth: 1.5,
+      borderColor: theme.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: theme.bgElevated,
+    },
+    viewOutlineText: {
+      color: theme.text,
+      fontSize: moderateScale(13),
       fontWeight: '700',
     },
     minePill: {
@@ -977,8 +1049,15 @@ function makeStyles(theme: AppTheme) {
     priceRow: {
       flexDirection: 'row',
       alignItems: 'baseline',
-      gap: scale(8),
-      marginBottom: verticalScale(14),
+      flexWrap: 'wrap',
+      gap: scale(6),
+      marginBottom: verticalScale(20),
+    },
+    priceLabel: {
+      color: theme.textMuted,
+      fontSize: moderateScale(11),
+      fontWeight: '600',
+      marginRight: scale(2),
     },
     marketRate: {
       color: theme.textMuted,
@@ -1005,15 +1084,44 @@ function makeStyles(theme: AppTheme) {
     },
     actionsRow: {
       flexDirection: 'row',
+      alignItems: 'stretch',
       gap: scale(10),
-      flexWrap: 'wrap',
+      marginTop: verticalScale(2),
+      marginBottom: verticalScale(2),
+    },
+    actionBtn: {
+      flex: 1,
+      height: verticalScale(40),
+      borderRadius: moderateScale(10),
+      borderWidth: 1.5,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: scale(10),
+    },
+    actionBtnSecondary: {
+      borderColor: theme.border,
+      backgroundColor: theme.bgElevated,
+    },
+    actionBtnPrimary: {
+      borderColor: theme.cta,
+      backgroundColor: theme.cta,
+    },
+    actionBtnText: {
+      fontSize: moderateScale(13),
+      fontWeight: '700',
+      letterSpacing: 0.1,
+    },
+    actionBtnTextSecondary: {
+      color: theme.text,
+    },
+    actionBtnTextPrimary: {
+      color: theme.ctaText,
     },
     secondaryBtn: {
       flex: 1,
-      minWidth: scale(88),
-      height: verticalScale(44),
-      borderRadius: moderateScale(12),
-      borderWidth: StyleSheet.hairlineWidth,
+      height: verticalScale(40),
+      borderRadius: moderateScale(10),
+      borderWidth: 1.5,
       borderColor: theme.border,
       alignItems: 'center',
       justifyContent: 'center',
@@ -1021,22 +1129,37 @@ function makeStyles(theme: AppTheme) {
     },
     secondaryBtnText: {
       color: theme.text,
-      fontSize: moderateScale(14),
+      fontSize: moderateScale(13),
       fontWeight: '700',
     },
     primaryBtn: {
       flex: 1,
-      minWidth: scale(88),
-      height: verticalScale(44),
-      borderRadius: moderateScale(12),
+      height: verticalScale(40),
+      borderRadius: moderateScale(10),
+      borderWidth: 1.5,
+      borderColor: theme.cta,
       backgroundColor: theme.cta,
       alignItems: 'center',
       justifyContent: 'center',
     },
     primaryBtnText: {
       color: theme.ctaText,
+      fontSize: moderateScale(13),
+      fontWeight: '700',
+    },
+    viewProfileLink: {
+      alignSelf: 'flex-end',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: scale(4),
+      marginTop: verticalScale(12),
+      paddingVertical: verticalScale(4),
+      paddingLeft: scale(12),
+    },
+    viewProfileText: {
+      color: theme.accent,
       fontSize: moderateScale(14),
-      fontWeight: '800',
+      fontWeight: '600',
     },
     mineHint: {
       color: theme.textSecondary,
@@ -1071,7 +1194,7 @@ function makeStyles(theme: AppTheme) {
       fontSize: moderateScale(13),
     },
     filterSection: {
-      color: '#111111',
+      color: theme.text,
       fontSize: moderateScale(13),
       fontWeight: '700',
       marginTop: verticalScale(8),
@@ -1085,23 +1208,23 @@ function makeStyles(theme: AppTheme) {
     },
     chip: {
       borderWidth: StyleSheet.hairlineWidth,
-      borderColor: '#E5E7EB',
+      borderColor: theme.border,
       borderRadius: moderateScale(999),
       paddingHorizontal: scale(12),
       paddingVertical: verticalScale(8),
-      backgroundColor: '#FFFFFF',
+      backgroundColor: theme.bgMuted,
     },
     chipActive: {
       borderColor: theme.cta,
-      backgroundColor: '#F4FBE8',
+      backgroundColor: theme.successSoft,
     },
     chipText: {
-      color: '#4B5563',
+      color: theme.textSecondary,
       fontSize: moderateScale(12),
       fontWeight: '700',
     },
     chipTextActive: {
-      color: theme.ctaText,
+      color: theme.text,
     },
     toggleRow: {
       flexDirection: 'row',
@@ -1112,7 +1235,7 @@ function makeStyles(theme: AppTheme) {
       paddingVertical: verticalScale(6),
     },
     toggleLabel: {
-      color: '#111111',
+      color: theme.text,
       fontSize: moderateScale(14),
       fontWeight: '700',
     },
@@ -1120,9 +1243,9 @@ function makeStyles(theme: AppTheme) {
       width: moderateScale(44),
       height: moderateScale(26),
       borderRadius: moderateScale(13),
-      backgroundColor: '#E5E7EB',
+      backgroundColor: theme.border,
       borderWidth: StyleSheet.hairlineWidth,
-      borderColor: '#D1D5DB',
+      borderColor: theme.border,
       justifyContent: 'center',
       paddingHorizontal: scale(3),
     },
@@ -1134,7 +1257,7 @@ function makeStyles(theme: AppTheme) {
       width: moderateScale(18),
       height: moderateScale(18),
       borderRadius: moderateScale(9),
-      backgroundColor: '#FFFFFF',
+      backgroundColor: theme.bgElevated,
     },
     toggleThumbOn: {
       alignSelf: 'flex-end',

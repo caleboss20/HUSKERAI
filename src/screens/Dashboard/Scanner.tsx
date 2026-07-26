@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -12,7 +12,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { moderateScale, scale, verticalScale } from 'react-native-size-matters';
 import { useApp } from '../../context/AppContext';
 import { navigationRef } from '../../navigation/MainStackNavigator';
-import { colors } from '../../theme/colors';
+import type { AppTheme } from '../../theme/colors';
+import { useTheme } from '../../theme/useTheme';
 import { HuskScanOverlay } from '../../components/HuskScanOverlay';
 
 type Grade = 'A' | 'B' | 'C';
@@ -76,6 +77,8 @@ function getMockResult(): LocalScanResult {
  * beep + haptic + result flow.
  */
 export function HuskScanScreen({ onBack }: { onBack: () => void }) {
+  const { theme } = useTheme();
+  const styles = useMemo(() => makeStyles(theme), [theme]);
   const { setScanResult } = useApp();
   const [permission, requestPermission] = useCameraPermissions();
   const [isScanning, setIsScanning] = useState(true);
@@ -168,7 +171,7 @@ export function HuskScanScreen({ onBack }: { onBack: () => void }) {
   if (!permission.granted) {
     return (
       <View style={[styles.root, styles.permissionWrap]}>
-        <Ionicons name="camera-outline" size={moderateScale(48)} color={colors.cocoaDeep} />
+        <Ionicons name="camera-outline" size={moderateScale(48)} color={theme.cta} />
         <Text style={styles.permissionTitle}>Camera access needed</Text>
         <Text style={styles.permissionBody}>
           We need your camera to scan and grade cocoa husks.
@@ -246,17 +249,17 @@ export function HuskScanScreen({ onBack }: { onBack: () => void }) {
 
           <View style={styles.statsRow}>
             <View style={styles.statCard}>
-              <Ionicons name="water-outline" size={moderateScale(20)} color={colors.cocoaDeep} />
+              <Ionicons name="water-outline" size={moderateScale(20)} color={theme.accent} />
               <Text style={styles.statValue}>{result.moisture}%</Text>
               <Text style={styles.statLabel}>Moisture</Text>
             </View>
             <View style={styles.statCard}>
-              <Ionicons name="scale-outline" size={moderateScale(20)} color={colors.cocoaDeep} />
+              <Ionicons name="scale-outline" size={moderateScale(20)} color={theme.accent} />
               <Text style={styles.statValue}>{result.estimatedWeightKg} kg</Text>
               <Text style={styles.statLabel}>Est. weight</Text>
             </View>
             <View style={styles.statCard}>
-              <Ionicons name="cube-outline" size={moderateScale(20)} color={colors.cocoaDeep} />
+              <Ionicons name="cube-outline" size={moderateScale(20)} color={theme.accent} />
               <Text style={styles.statValue}>{result.estimatedBags}</Text>
               <Text style={styles.statLabel}>Est. sacs</Text>
             </View>
@@ -264,14 +267,14 @@ export function HuskScanScreen({ onBack }: { onBack: () => void }) {
 
           <View style={[styles.statsRow, { marginTop: verticalScale(8) }]}>
             <View style={[styles.statCard, { flex: 1 }]}>
-              <Ionicons name="checkmark-circle-outline" size={moderateScale(20)} color={colors.cocoaDeep} />
+              <Ionicons name="checkmark-circle-outline" size={moderateScale(20)} color={theme.accent} />
               <Text style={styles.statValue}>{result.confidence}%</Text>
               <Text style={styles.statLabel}>Confidence</Text>
             </View>
           </View>
 
           <View style={styles.useCard}>
-            <Ionicons name="nutrition-outline" size={moderateScale(20)} color="#111827" />
+            <Ionicons name="nutrition-outline" size={moderateScale(20)} color={theme.text} />
             <Text style={styles.useText}>{result.recommendedUse}</Text>
           </View>
 
@@ -292,225 +295,233 @@ export function HuskScanScreen({ onBack }: { onBack: () => void }) {
 const FRAME_WIDTH = scale(340);
 const FRAME_HEIGHT = verticalScale(420);
 
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: '#000000',
-  },
-  permissionWrap: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: scale(32),
-    gap: verticalScale(10),
-  },
-  permissionTitle: {
-    fontSize: moderateScale(18),
-    fontWeight: '700',
-    color: '#111827',
-    marginTop: verticalScale(8),
-  },
-  permissionBody: {
-    fontSize: moderateScale(13),
-    color: '#6B7280',
-    textAlign: 'center',
-    lineHeight: moderateScale(19),
-  },
-  permissionBtn: {
-    marginTop: verticalScale(16),
-    backgroundColor: colors.cta,
-    borderRadius: moderateScale(999),
-    paddingVertical: verticalScale(12),
-    paddingHorizontal: scale(28),
-  },
-  permissionBtnText: {
-    color: colors.ctaText,
-    fontWeight: '700',
-    fontSize: moderateScale(14),
-  },
-  topBar: {
-    position: 'absolute',
-    top: verticalScale(52),
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: scale(20),
-    zIndex: 10,
-  },
-  iconBtn: {
-    width: moderateScale(40),
-    height: moderateScale(40),
-    borderRadius: moderateScale(20),
-    backgroundColor: 'rgba(0,0,0,0.35)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  topBarTitle: {
-    color: '#FFFFFF',
-    fontSize: moderateScale(16),
-    fontWeight: '700',
-  },
-  frameWrap: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center',
-    justifyContent: 'center',
-    // Keep frame + hint clear of the capture button
-    paddingBottom: verticalScale(130),
-  },
-  frameHint: {
-    marginTop: verticalScale(14),
-    marginBottom: verticalScale(8),
-    color: '#FFFFFF',
-    fontSize: moderateScale(14),
-    fontWeight: '600',
-    backgroundColor: 'rgba(0,0,0,0.4)',
-    paddingHorizontal: scale(14),
-    paddingVertical: verticalScale(6),
-    borderRadius: moderateScale(999),
-  },
-  captureWrap: {
-    position: 'absolute',
-    bottom: verticalScale(36),
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-    zIndex: 5,
-  },
-  captureBtn: {
-    width: moderateScale(74),
-    height: moderateScale(74),
-    borderRadius: moderateScale(37),
-    borderWidth: 4,
-    borderColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  captureBtnInner: {
-    width: moderateScale(58),
-    height: moderateScale(58),
-    borderRadius: moderateScale(29),
-    backgroundColor: colors.cta,
-  },
-  sheet: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: moderateScale(28),
-    borderTopRightRadius: moderateScale(28),
-    paddingTop: verticalScale(10),
-    paddingHorizontal: scale(20),
-    paddingBottom: verticalScale(32),
-  },
-  sheetHandle: {
-    width: scale(40),
-    height: verticalScale(4),
-    borderRadius: verticalScale(2),
-    backgroundColor: '#E5E7EB',
-    alignSelf: 'center',
-    marginBottom: verticalScale(16),
-  },
-  sheetHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: scale(12),
-    marginBottom: verticalScale(16),
-  },
-  gradeBadge: {
-    width: moderateScale(52),
-    height: moderateScale(52),
-    borderRadius: moderateScale(16),
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  gradeBadgeText: {
-    color: '#FFFFFF',
-    fontSize: moderateScale(24),
-    fontWeight: '800',
-  },
-  sheetHeaderCopy: {
-    flex: 1,
-  },
-  sheetTitle: {
-    fontSize: moderateScale(15),
-    fontWeight: '700',
-    color: '#111827',
-  },
-  sheetSubtitle: {
-    marginTop: verticalScale(2),
-    fontSize: moderateScale(12),
-    color: '#6B7280',
-    lineHeight: moderateScale(17),
-  },
-  statsRow: {
-    flexDirection: 'row',
-    gap: scale(12),
-    marginBottom: verticalScale(14),
-  },
-  statCard: {
-    flex: 1,
-    alignItems: 'center',
-    backgroundColor: '#F9FAFB',
-    borderRadius: moderateScale(16),
-    paddingVertical: verticalScale(14),
-    gap: verticalScale(4),
-  },
-  statValue: {
-    fontSize: moderateScale(18),
-    fontWeight: '800',
-    color: '#111827',
-  },
-  statLabel: {
-    fontSize: moderateScale(11),
-    color: '#6B7280',
-  },
-  useCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: scale(10),
-    backgroundColor: '#F9FAFB',
-    borderRadius: moderateScale(16),
-    paddingVertical: verticalScale(14),
-    paddingHorizontal: scale(14),
-    marginBottom: verticalScale(20),
-  },
-  useText: {
-    flex: 1,
-    fontSize: moderateScale(13),
-    fontWeight: '600',
-    color: '#111827',
-  },
-  sheetActions: {
-    flexDirection: 'row',
-    gap: scale(12),
-  },
-  secondaryBtn: {
-    flex: 1,
-    borderRadius: moderateScale(999),
-    borderWidth: 2,
-    borderColor: '#E5E7EB',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: verticalScale(14),
-  },
-  secondaryBtnText: {
-    color: '#111827',
-    fontWeight: '700',
-    fontSize: moderateScale(14),
-  },
-  primaryBtn: {
-    flex: 1,
-    borderRadius: moderateScale(999),
-    backgroundColor: colors.cta,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: verticalScale(14),
-  },
-  primaryBtnText: {
-    color: colors.ctaText,
-    fontWeight: '700',
-    fontSize: moderateScale(14),
-  },
-});
+function makeStyles(theme: AppTheme) {
+  return StyleSheet.create({
+    root: {
+      flex: 1,
+      backgroundColor: '#000000',
+    },
+    permissionWrap: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: scale(32),
+      gap: verticalScale(10),
+    },
+    permissionTitle: {
+      fontSize: moderateScale(18),
+      fontWeight: '700',
+      color: '#FFFFFF',
+      marginTop: verticalScale(8),
+    },
+    permissionBody: {
+      fontSize: moderateScale(13),
+      color: 'rgba(255,255,255,0.7)',
+      textAlign: 'center',
+      lineHeight: moderateScale(19),
+    },
+    permissionBtn: {
+      marginTop: verticalScale(16),
+      backgroundColor: theme.cta,
+      borderRadius: moderateScale(999),
+      paddingVertical: verticalScale(12),
+      paddingHorizontal: scale(28),
+    },
+    permissionBtnText: {
+      color: theme.ctaText,
+      fontWeight: '700',
+      fontSize: moderateScale(14),
+    },
+    topBar: {
+      position: 'absolute',
+      top: verticalScale(52),
+      left: 0,
+      right: 0,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: scale(20),
+      zIndex: 10,
+    },
+    iconBtn: {
+      width: moderateScale(40),
+      height: moderateScale(40),
+      borderRadius: moderateScale(40),
+      backgroundColor: 'rgba(0,0,0,0.35)',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    topBarTitle: {
+      color: '#FFFFFF',
+      fontSize: moderateScale(16),
+      fontWeight: '700',
+    },
+    frameWrap: {
+      ...StyleSheet.absoluteFillObject,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingBottom: verticalScale(130),
+    },
+    frameHint: {
+      marginTop: verticalScale(14),
+      marginBottom: verticalScale(8),
+      color: '#FFFFFF',
+      fontSize: moderateScale(14),
+      fontWeight: '600',
+      backgroundColor: 'rgba(0,0,0,0.4)',
+      paddingHorizontal: scale(14),
+      paddingVertical: verticalScale(6),
+      borderRadius: moderateScale(999),
+    },
+    captureWrap: {
+      position: 'absolute',
+      bottom: verticalScale(36),
+      left: 0,
+      right: 0,
+      alignItems: 'center',
+      zIndex: 5,
+    },
+    captureBtn: {
+      width: moderateScale(74),
+      height: moderateScale(74),
+      borderRadius: moderateScale(37),
+      borderWidth: 4,
+      borderColor: '#FFFFFF',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    captureBtnInner: {
+      width: moderateScale(58),
+      height: moderateScale(58),
+      borderRadius: moderateScale(29),
+      backgroundColor: theme.cta,
+    },
+    sheet: {
+      position: 'absolute',
+      bottom: 0,
+      left: 0,
+      right: 0,
+      backgroundColor: theme.bgElevated,
+      borderTopLeftRadius: moderateScale(28),
+      borderTopRightRadius: moderateScale(28),
+      paddingTop: verticalScale(10),
+      paddingHorizontal: scale(20),
+      paddingBottom: verticalScale(32),
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.border,
+    },
+    sheetHandle: {
+      width: scale(40),
+      height: verticalScale(4),
+      borderRadius: verticalScale(2),
+      backgroundColor: theme.border,
+      alignSelf: 'center',
+      marginBottom: verticalScale(16),
+    },
+    sheetHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: scale(12),
+      marginBottom: verticalScale(16),
+    },
+    gradeBadge: {
+      width: moderateScale(52),
+      height: moderateScale(52),
+      borderRadius: moderateScale(16),
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    gradeBadgeText: {
+      color: '#FFFFFF',
+      fontSize: moderateScale(24),
+      fontWeight: '800',
+    },
+    sheetHeaderCopy: {
+      flex: 1,
+    },
+    sheetTitle: {
+      fontSize: moderateScale(15),
+      fontWeight: '700',
+      color: theme.text,
+    },
+    sheetSubtitle: {
+      marginTop: verticalScale(2),
+      fontSize: moderateScale(12),
+      color: theme.textSecondary,
+      lineHeight: moderateScale(17),
+    },
+    statsRow: {
+      flexDirection: 'row',
+      gap: scale(12),
+      marginBottom: verticalScale(14),
+    },
+    statCard: {
+      flex: 1,
+      alignItems: 'center',
+      backgroundColor: theme.bgMuted,
+      borderRadius: moderateScale(16),
+      paddingVertical: verticalScale(14),
+      gap: verticalScale(4),
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.border,
+    },
+    statValue: {
+      fontSize: moderateScale(18),
+      fontWeight: '800',
+      color: theme.text,
+    },
+    statLabel: {
+      fontSize: moderateScale(11),
+      color: theme.textSecondary,
+    },
+    useCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: scale(10),
+      backgroundColor: theme.bgMuted,
+      borderRadius: moderateScale(16),
+      paddingVertical: verticalScale(14),
+      paddingHorizontal: scale(14),
+      marginBottom: verticalScale(20),
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.border,
+    },
+    useText: {
+      flex: 1,
+      fontSize: moderateScale(13),
+      fontWeight: '600',
+      color: theme.text,
+    },
+    sheetActions: {
+      flexDirection: 'row',
+      gap: scale(12),
+    },
+    secondaryBtn: {
+      flex: 1,
+      borderRadius: moderateScale(999),
+      borderWidth: 2,
+      borderColor: theme.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: verticalScale(14),
+      backgroundColor: theme.bgMuted,
+    },
+    secondaryBtnText: {
+      color: theme.text,
+      fontWeight: '700',
+      fontSize: moderateScale(14),
+    },
+    primaryBtn: {
+      flex: 1,
+      borderRadius: moderateScale(999),
+      backgroundColor: theme.cta,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: verticalScale(14),
+    },
+    primaryBtnText: {
+      color: theme.ctaText,
+      fontWeight: '700',
+      fontSize: moderateScale(14),
+    },
+  });
+}
