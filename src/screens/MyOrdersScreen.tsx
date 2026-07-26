@@ -18,6 +18,7 @@ import { useApp } from '../context/AppContext';
 import {
   getMyOrders,
   getOrderContact,
+  hydrateOrders,
   updateOrderStatus,
   type Order,
   type OrderStatus,
@@ -142,7 +143,7 @@ export function MyOrdersScreen({ navigation }: Props) {
 
   useFocusEffect(
     useCallback(() => {
-      refresh();
+      void hydrateOrders().then(refresh);
     }, [refresh]),
   );
 
@@ -155,8 +156,7 @@ export function MyOrdersScreen({ navigation }: Props) {
   );
 
   const setStatus = (id: string, status: Order['status']) => {
-    updateOrderStatus(id, status);
-    refresh();
+    void updateOrderStatus(id, status).then(refresh);
   };
 
   const confirmCancel = () => {

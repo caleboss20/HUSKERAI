@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type {
   AppScreen,
@@ -20,7 +21,23 @@ import type {
   UserRole,
   VerifyPurpose,
 } from '../types';
-import { hydrateOrders, hydrateUserListings } from '../data/marketplace';
+import {
+  ApiClientError,
+  authApi,
+  clearTokens,
+  getStoredRefreshToken,
+  hasStoredSession,
+  onSessionExpired,
+  usersApi,
+} from '../api';
+import {
+  categoryFromApi,
+  categoryToApi,
+  profileFromApi,
+  purposeToApi,
+  roleFromApi,
+  roleToApi,
+} from '../utils/apiMappers';
 import {
   clearPendingGateSeed,
   setPendingGateSeed,
@@ -29,18 +46,8 @@ import {
 const AVATAR_KEY = '@husker/avatarUri';
 const THEME_KEY = '@husker/themeMode';
 const PROFILE_KEY = '@husker/userProfile';
-const SESSION_KEY = '@husker/session';
+const ONBOARDING_KEY = '@husker/onboardingDone';
 const SCAN_HISTORY_KEY = '@husker/scanHistory';
-
-type SessionBlob = {
-  hasCompletedOnboarding: boolean;
-  isAuthenticated: boolean;
-  userRole: UserRole;
-  endBuyerCategory: EndBuyerCategory;
-  fullName: string;
-  email: string;
-  rememberMe: boolean;
-};
 
 type AppContextValue = AppState & {
   hideSplash: () => void;
@@ -70,6 +77,7 @@ type AppContextValue = AppState & {
   sendResetCode: () => void;
   verifyCode: () => void;
   resendCode: () => void;
+  setNewPassword: (password: string) => void;
   logout: () => void;
   setScreen: (screen: AppScreen) => void;
   setScanResult: (
@@ -80,6 +88,7 @@ type AppContextValue = AppState & {
 };
 
 const initialScanResult: ScanResult = {
+  id: null,
   grade: null,
   useCases: [],
   confidence: null,
@@ -114,6 +123,17 @@ const initialUserProfile: UserProfile = {
   completed: false,
 };
 
+function errorMessage(err: unknown): string {
+  if (err instanceof ApiClientError) return err.message;
+  if (err instanceof Error) return err.message;
+  return 'Something went wrong. Please try again.';
+}
+
+/** A new local pick from the image library/camera - not yet a hosted URL, so it needs uploading. */
+function isNewLocalImage(uri: string | null): uri is string {
+  return Boolean(uri) && (uri!.startsWith('data:') || uri!.startsWith('file:'));
+}
+
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -133,17 +153,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [scanHistory, setScanHistory] = useState<ScanRecord[]>([]);
   const [authDraft, setAuthDraft] = useState<AuthDraft>(initialAuthDraft);
   const [userProfile, setUserProfile] = useState<UserProfile>(initialUserProfile);
+  const [resetToken, setResetToken] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
-        const [savedAvatar, savedTheme, savedProfile, savedSession, savedScans] =
+        const [savedAvatar, savedTheme, savedProfile, savedScans] =
           await Promise.all([
             AsyncStorage.getItem(AVATAR_KEY),
             AsyncStorage.getItem(THEME_KEY),
             AsyncStorage.getItem(PROFILE_KEY),
-            AsyncStorage.getItem(SESSION_KEY),
             AsyncStorage.getItem(SCAN_HISTORY_KEY),
           ]);
         if (!alive) return;
@@ -152,23 +172,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setThemeModeState(savedTheme);
         }
         if (savedProfile) {
+          // Instant-paint cache only - hideSplash() overwrites with the real profile from the API.
           const parsed = JSON.parse(savedProfile) as Partial<UserProfile>;
           setUserProfile((prev) => ({ ...prev, ...parsed }));
-        }
-        if (savedSession) {
-          const session = JSON.parse(savedSession) as SessionBlob;
-          setHasCompletedOnboarding(Boolean(session.hasCompletedOnboarding));
-          setIsAuthenticated(Boolean(session.isAuthenticated));
-          setUserRole(session.userRole ?? null);
-          setEndBuyerCategory(session.endBuyerCategory ?? null);
-          setAuthDraft((prev) => ({
-            ...prev,
-            fullName: session.fullName ?? prev.fullName,
-            email: session.email ?? prev.email,
-            rememberMe: session.rememberMe ?? true,
-            password: '',
-            otp: '',
-          }));
         }
         if (savedScans) {
           const parsed = JSON.parse(savedScans) as Partial<ScanRecord>[];
@@ -194,7 +200,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
             );
           }
         }
-        await Promise.all([hydrateUserListings(), hydrateOrders()]);
       } catch {
         // ignore storage read errors
       }
@@ -204,63 +209,60 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const persistSession = useCallback(
-    async (patch?: Partial<SessionBlob>) => {
+  const logout = useCallback(() => {
+    void (async () => {
       try {
-        const blob: SessionBlob = {
-          hasCompletedOnboarding,
-          isAuthenticated,
-          userRole,
-          endBuyerCategory,
-          fullName: authDraft.fullName,
-          email: authDraft.email,
-          rememberMe: authDraft.rememberMe,
-          ...patch,
-        };
-        await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(blob));
-      } catch {
-        // ignore
+        const token = await getStoredRefreshToken();
+        if (token) await authApi.logoutRequest(token).catch(() => undefined);
+      } finally {
+        await clearTokens();
       }
-    },
-    [
-      hasCompletedOnboarding,
-      isAuthenticated,
-      userRole,
-      endBuyerCategory,
-      authDraft.fullName,
-      authDraft.email,
-      authDraft.rememberMe,
-    ],
-  );
+    })();
+    setIsAuthenticated(false);
+    setAuthDraft(initialAuthDraft);
+    setUserProfile(initialUserProfile);
+    setChatSeedMessage(null);
+    setUserRole(null);
+    setEndBuyerCategory(null);
+    void AsyncStorage.multiRemove([PROFILE_KEY, SCAN_HISTORY_KEY]).catch(() => undefined);
+    setScanHistory([]);
+    setCurrentScreen('authWelcome');
+  }, []);
+
+  // The refresh-and-retry in the API client already tried once; if it still failed, the session
+  // is genuinely dead (refresh token expired/revoked) - force back to a clean signed-out state.
+  useEffect(() => onSessionExpired(logout), [logout]);
 
   const hideSplash = useCallback(() => {
     setIsSplashVisible(false);
     void (async () => {
       try {
-        const raw = await AsyncStorage.getItem(SESSION_KEY);
-        if (raw) {
-          const session = JSON.parse(raw) as SessionBlob;
-          if (session.isAuthenticated) {
+        if (await hasStoredSession()) {
+          try {
+            const me = await usersApi.getMe();
             setIsAuthenticated(true);
             setHasCompletedOnboarding(true);
-            setUserRole(session.userRole ?? null);
-            setEndBuyerCategory(session.endBuyerCategory ?? null);
-            setAuthDraft((prev) => ({
-              ...prev,
-              fullName: session.fullName ?? prev.fullName,
-              email: session.email ?? prev.email,
-              rememberMe: session.rememberMe ?? true,
-            }));
-            const profileRaw = await AsyncStorage.getItem(PROFILE_KEY);
-            const profile = profileRaw
-              ? (JSON.parse(profileRaw) as Partial<UserProfile>)
-              : null;
-            const completed = Boolean(profile?.completed ?? userProfile.completed);
-            if (!session.userRole) {
+            void AsyncStorage.setItem(ONBOARDING_KEY, 'true').catch(() => undefined);
+            const role = roleFromApi(me.role);
+            const category = categoryFromApi(me.endBuyerCategory);
+            setUserRole(role);
+            setEndBuyerCategory(category);
+            setAuthDraft((prev) => ({ ...prev, fullName: me.fullName, email: me.email }));
+
+            let completed = me.profileCompleted;
+            try {
+              const profile = await usersApi.getMyProfile();
+              setUserProfile(profileFromApi(profile));
+              completed = profile.completed;
+            } catch {
+              // keep the profileCompleted flag from /users/me as the fallback signal
+            }
+
+            if (!role) {
               setCurrentScreen('whoAreYou');
               return;
             }
-            if (session.userRole === 'end_buyer' && !session.endBuyerCategory) {
+            if (role === 'end_buyer' && !category) {
               setCurrentScreen('endBuyerCategory');
               return;
             }
@@ -270,35 +272,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
             }
             setCurrentScreen('home');
             return;
-          }
-          if (session.hasCompletedOnboarding) {
-            setHasCompletedOnboarding(true);
-            setCurrentScreen('authWelcome');
-            return;
+          } catch {
+            await clearTokens();
+            setIsAuthenticated(false);
           }
         }
       } catch {
-        // fall through
+        // fall through to onboarding/authWelcome below
+      }
+      const onboardingDone = await AsyncStorage.getItem(ONBOARDING_KEY);
+      if (onboardingDone === 'true') {
+        setHasCompletedOnboarding(true);
+        setCurrentScreen('authWelcome');
+        return;
       }
       setCurrentScreen('onboarding');
     })();
-  }, [userProfile.completed]);
+  }, []);
 
   const completeOnboarding = useCallback(() => {
     setHasCompletedOnboarding(true);
     setCurrentScreen('authWelcome');
-    void AsyncStorage.setItem(
-      SESSION_KEY,
-      JSON.stringify({
-        hasCompletedOnboarding: true,
-        isAuthenticated: false,
-        userRole: null,
-        endBuyerCategory: null,
-        fullName: '',
-        email: '',
-        rememberMe: true,
-      } satisfies SessionBlob),
-    ).catch(() => undefined);
+    void AsyncStorage.setItem(ONBOARDING_KEY, 'true').catch(() => undefined);
   }, []);
 
   const goToOnboarding = useCallback(() => {
@@ -356,87 +351,168 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(() => {
-    setVerifyPurpose('login');
-    setAuthDraft((prev) => ({ ...prev, otp: '' }));
-    setCurrentScreen('verifyCode');
-  }, []);
+    const email = authDraft.email.trim();
+    const password = authDraft.password;
+    void (async () => {
+      try {
+        await authApi.login(email, password);
+        setVerifyPurpose('login');
+        setAuthDraft((prev) => ({ ...prev, otp: '' }));
+        setCurrentScreen('verifyCode');
+      } catch (err) {
+        Alert.alert('Login failed', errorMessage(err));
+      }
+    })();
+  }, [authDraft.email, authDraft.password]);
 
   const register = useCallback(() => {
-    setVerifyPurpose('register');
-    setAuthDraft((prev) => ({ ...prev, otp: '' }));
-    setCurrentScreen('verifyCode');
-  }, []);
+    const fullName = authDraft.fullName.trim();
+    const email = authDraft.email.trim();
+    const password = authDraft.password;
+    void (async () => {
+      try {
+        await authApi.register(fullName, email, password);
+        setVerifyPurpose('register');
+        setAuthDraft((prev) => ({ ...prev, otp: '' }));
+        setCurrentScreen('verifyCode');
+      } catch (err) {
+        Alert.alert('Registration failed', errorMessage(err));
+      }
+    })();
+  }, [authDraft.fullName, authDraft.email, authDraft.password]);
 
   const sendResetCode = useCallback(() => {
-    setVerifyPurpose('reset');
-    setAuthDraft((prev) => ({ ...prev, otp: '' }));
-    setCurrentScreen('verifyCode');
-  }, []);
+    const email = authDraft.email.trim();
+    void (async () => {
+      try {
+        await authApi.forgotPassword(email);
+        setVerifyPurpose('reset');
+        setAuthDraft((prev) => ({ ...prev, otp: '' }));
+        setCurrentScreen('verifyCode');
+      } catch (err) {
+        Alert.alert('Could not send code', errorMessage(err));
+      }
+    })();
+  }, [authDraft.email]);
 
   const verifyCode = useCallback(() => {
-    if (verifyPurpose === 'reset') {
-      setCurrentScreen('login');
-      return;
-    }
-    setIsAuthenticated(true);
-    const nextRole = userRole;
-    const nextCategory = endBuyerCategory;
-    const profileDone = userProfile.completed;
-    void persistSession({
-      isAuthenticated: true,
-      hasCompletedOnboarding: true,
-      userRole: nextRole,
-      endBuyerCategory: nextCategory,
-      fullName: authDraft.fullName,
-      email: authDraft.email,
-      rememberMe: authDraft.rememberMe,
+    const email = authDraft.email.trim();
+    const code = authDraft.otp;
+    const purpose = purposeToApi(verifyPurpose);
+    void (async () => {
+      try {
+        const result = await authApi.verifyOtp(email, code, purpose);
+
+        if (verifyPurpose === 'reset' || !result.tokens) {
+          setResetToken(result.resetToken);
+          setCurrentScreen('resetPassword');
+          return;
+        }
+
+        const me = result.tokens.user;
+        setIsAuthenticated(true);
+        setHasCompletedOnboarding(true);
+        void AsyncStorage.setItem(ONBOARDING_KEY, 'true').catch(() => undefined);
+        const role = roleFromApi(me.role);
+        const category = categoryFromApi(me.endBuyerCategory);
+        setUserRole(role);
+        setEndBuyerCategory(category);
+        setAuthDraft((prev) => ({
+          ...prev,
+          fullName: me.fullName,
+          email: me.email,
+          password: '',
+          otp: '',
+        }));
+
+        let completed = me.profileCompleted;
+        try {
+          const profile = await usersApi.getMyProfile();
+          setUserProfile(profileFromApi(profile));
+          completed = profile.completed;
+        } catch {
+          // keep the profileCompleted flag from the tokens response
+        }
+
+        if (!role) {
+          setCurrentScreen('whoAreYou');
+        } else if (role === 'end_buyer' && !category) {
+          setCurrentScreen('endBuyerCategory');
+        } else if (!completed) {
+          setCurrentScreen('completeProfile');
+        } else {
+          setCurrentScreen('home');
+        }
+      } catch (err) {
+        Alert.alert('Verification failed', errorMessage(err));
+      }
+    })();
+  }, [authDraft.email, authDraft.otp, verifyPurpose]);
+
+  const resendCode = useCallback(() => {
+    const email = authDraft.email.trim();
+    const purpose = purposeToApi(verifyPurpose);
+    setAuthDraft((prev) => ({ ...prev, otp: '' }));
+    authApi.resendOtp(email, purpose).catch((err) => {
+      Alert.alert('Could not resend code', errorMessage(err));
     });
-    if (!nextRole) {
-      setCurrentScreen('whoAreYou');
-    } else if (nextRole === 'end_buyer' && !nextCategory) {
-      setCurrentScreen('endBuyerCategory');
-    } else if (!profileDone) {
-      setCurrentScreen('completeProfile');
-    } else {
-      setCurrentScreen('home');
-    }
-  }, [
-    verifyPurpose,
-    userRole,
-    endBuyerCategory,
-    userProfile.completed,
-    persistSession,
-    authDraft.fullName,
-    authDraft.email,
-    authDraft.rememberMe,
-  ]);
+  }, [authDraft.email, verifyPurpose]);
+
+  const setNewPassword = useCallback(
+    (password: string) => {
+      void (async () => {
+        if (!resetToken) {
+          Alert.alert('Something went wrong', 'Please request a new reset code.');
+          setCurrentScreen('forgotPassword');
+          return;
+        }
+        try {
+          await authApi.resetPassword(resetToken, password);
+          setResetToken(null);
+          Alert.alert('Password updated', 'You can now sign in with your new password.');
+          setCurrentScreen('login');
+        } catch (err) {
+          Alert.alert('Could not reset password', errorMessage(err));
+        }
+      })();
+    },
+    [resetToken],
+  );
 
   const completeWhoAreYou = useCallback(
     (role: Exclude<UserRole, null>) => {
-      setUserRole(role);
-      void persistSession({ userRole: role, endBuyerCategory: null });
-      if (role === 'end_buyer') {
-        setEndBuyerCategory(null);
-        setCurrentScreen('endBuyerCategory');
-        return;
-      }
-      setEndBuyerCategory(null);
-      setCurrentScreen('completeProfile');
+      void (async () => {
+        try {
+          await usersApi.updateRole(roleToApi(role));
+          setUserRole(role);
+          setEndBuyerCategory(null);
+          if (role === 'end_buyer') {
+            setCurrentScreen('endBuyerCategory');
+            return;
+          }
+          setCurrentScreen('completeProfile');
+        } catch (err) {
+          Alert.alert('Could not save role', errorMessage(err));
+        }
+      })();
     },
-    [persistSession],
+    [],
   );
 
   const completeEndBuyerCategory = useCallback(
     (category: Exclude<EndBuyerCategory, null>) => {
-      setUserRole('end_buyer');
-      setEndBuyerCategory(category);
-      void persistSession({
-        userRole: 'end_buyer',
-        endBuyerCategory: category,
-      });
-      setCurrentScreen('completeProfile');
+      void (async () => {
+        try {
+          await usersApi.updateEndBuyerCategory(categoryToApi(category));
+          setUserRole('end_buyer');
+          setEndBuyerCategory(category);
+          setCurrentScreen('completeProfile');
+        } catch (err) {
+          Alert.alert('Could not save', errorMessage(err));
+        }
+      })();
     },
-    [persistSession],
+    [],
   );
 
   const updateUserProfile = useCallback((patch: Partial<UserProfile>) => {
@@ -450,30 +526,72 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const completeUserProfile = useCallback(() => {
-    setUserProfile((prev) => {
-      const next = { ...prev, completed: true };
-      void AsyncStorage.setItem(PROFILE_KEY, JSON.stringify(next)).catch(
-        () => undefined,
-      );
-      return next;
-    });
-    void persistSession({ isAuthenticated: true });
-    setCurrentScreen('home');
-  }, [persistSession]);
+    void (async () => {
+      try {
+        await usersApi.updateMe(authDraft.fullName.trim());
+
+        const updated = await usersApi.updateMyProfile({
+          phone: userProfile.phone.trim() || undefined,
+          whatsapp: userProfile.whatsapp.trim() || undefined,
+          region: userProfile.region.trim() || undefined,
+          town: userProfile.town.trim() || undefined,
+          address: userProfile.address.trim() || undefined,
+          businessName: userProfile.businessName.trim() || undefined,
+          ghanaCardNumber: userProfile.ghanaCardNumber.trim() || undefined,
+          productFocus: userProfile.productFocus
+            ? (userProfile.productFocus.toUpperCase() as 'ANIMAL_FEED' | 'BIOCHAR' | 'BOTH')
+            : undefined,
+          weeklyVolumeBags: userProfile.weeklyVolume.trim()
+            ? Number(userProfile.weeklyVolume)
+            : undefined,
+          monthlyDemandBags: userProfile.monthlyDemand.trim()
+            ? Number(userProfile.monthlyDemand)
+            : undefined,
+          showContactOnMarket: userProfile.showContactOnMarket,
+          ghanaCardImageUri: isNewLocalImage(userProfile.ghanaCardUri)
+            ? userProfile.ghanaCardUri
+            : undefined,
+        });
+
+        const next = profileFromApi(updated);
+        setUserProfile(next);
+        void AsyncStorage.setItem(PROFILE_KEY, JSON.stringify(next)).catch(() => undefined);
+        setCurrentScreen('home');
+      } catch (err) {
+        Alert.alert('Could not save profile', errorMessage(err));
+      }
+    })();
+  }, [authDraft.fullName, userProfile]);
 
   const goToEditProfile = useCallback(() => {
     setCurrentScreen('completeProfile');
   }, []);
 
   const updateUserRole = useCallback((role: Exclude<UserRole, null>) => {
-    setUserRole(role);
-    if (role !== 'end_buyer') {
-      setEndBuyerCategory(null);
-    }
+    void (async () => {
+      try {
+        await usersApi.updateRole(roleToApi(role));
+        setUserRole(role);
+        if (role !== 'end_buyer') setEndBuyerCategory(null);
+      } catch (err) {
+        Alert.alert('Could not update role', errorMessage(err));
+      }
+    })();
   }, []);
 
   const updateEndBuyerCategory = useCallback((category: EndBuyerCategory) => {
-    setEndBuyerCategory(category);
+    if (!category) {
+      setEndBuyerCategory(null);
+      return;
+    }
+    void (async () => {
+      try {
+        await usersApi.updateEndBuyerCategory(categoryToApi(category));
+        setEndBuyerCategory(category);
+      } catch (err) {
+        Alert.alert('Could not update buyer type', errorMessage(err));
+      }
+    })();
   }, []);
 
   const setThemeMode = useCallback((mode: ThemeMode) => {
@@ -491,24 +609,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const resendCode = useCallback(() => {
-    setAuthDraft((prev) => ({ ...prev, otp: '' }));
-  }, []);
-
-  const logout = useCallback(() => {
-    setIsAuthenticated(false);
-    setAuthDraft(initialAuthDraft);
-    setUserProfile(initialUserProfile);
-    setChatSeedMessage(null);
-    setUserRole(null);
-    setEndBuyerCategory(null);
-    void AsyncStorage.multiRemove([SESSION_KEY, PROFILE_KEY, SCAN_HISTORY_KEY]).catch(
-      () => undefined,
-    );
-    setScanHistory([]);
-    setCurrentScreen('authWelcome');
-  }, []);
-
   const setScreen = useCallback((screen: AppScreen) => {
     setCurrentScreen(screen);
   }, []);
@@ -524,7 +624,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           (grade === 'A' || grade === 'B' || grade === 'C')
         ) {
           const record: ScanRecord = {
-            id: `scan_${Date.now()}`,
+            id: next.id ?? `scan_${Date.now()}`,
             grade,
             confidence: next.confidence,
             useCases: next.useCases ?? [],
@@ -596,6 +696,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       sendResetCode,
       verifyCode,
       resendCode,
+      setNewPassword,
       logout,
       setScreen,
       setScanResult,
@@ -643,6 +744,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       sendResetCode,
       verifyCode,
       resendCode,
+      setNewPassword,
       logout,
       setScreen,
       setScanResult,

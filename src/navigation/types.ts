@@ -16,6 +16,7 @@ export type RootStackParamList = {
   Register: undefined;
   ForgotPassword: undefined;
   VerifyCode: undefined;
+  ResetPassword: undefined;
   WhoAreYou: undefined;
   EndBuyerCategory: undefined;
   CompleteProfile: undefined;
@@ -43,6 +44,7 @@ export const SCREEN_TO_ROUTE: Record<string, keyof RootStackParamList> = {
   register: 'Register',
   forgotPassword: 'ForgotPassword',
   verifyCode: 'VerifyCode',
+  resetPassword: 'ResetPassword',
   whoAreYou: 'WhoAreYou',
   endBuyerCategory: 'EndBuyerCategory',
   completeProfile: 'CompleteProfile',

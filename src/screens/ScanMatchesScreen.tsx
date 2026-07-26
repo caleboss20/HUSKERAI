@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Image,
   Pressable,
@@ -13,7 +13,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { moderateScale, scale, verticalScale } from 'react-native-size-matters';
 import { useApp } from '../context/AppContext';
-import { getBuyersForGrade } from '../data/marketplace';
+import { getBuyersForGrade, hydrateManufacturers } from '../data/marketplace';
 import type { AppTheme } from '../theme/colors';
 import { useTheme } from '../theme/useTheme';
 import type { RootStackParamList } from '../navigation/types';
@@ -31,12 +31,23 @@ export function ScanMatchesScreen({ navigation }: Props) {
   const { theme, isDark } = useTheme();
   const styles = useMemo(() => makeStyles(theme), [theme]);
   const { scanResult } = useApp();
+  const [tick, setTick] = useState(0);
 
   const grade = scanResult.grade === 'A' || scanResult.grade === 'B' || scanResult.grade === 'C'
     ? scanResult.grade
     : 'B';
 
-  const buyers = useMemo(() => getBuyersForGrade(grade), [grade]);
+  // This screen can be reached straight from scanning, bypassing the Marketplace tab entirely,
+  // so the manufacturer-offers cache may not be populated yet - hydrate it here too.
+  useEffect(() => {
+    void hydrateManufacturers().then(() => setTick((t) => t + 1));
+  }, []);
+
+  const buyers = useMemo(
+    () => getBuyersForGrade(grade),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [grade, tick],
+  );
 
   return (
     <View style={styles.root}>

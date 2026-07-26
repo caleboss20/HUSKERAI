@@ -28,8 +28,8 @@ export function validatePassword(value: string, { min = 6 } = {}): FieldError {
   return null;
 }
 
-export function isLoginValid(fullName: string, password: string) {
-  return !validateFullName(fullName) && !validatePassword(password, { min: 6 });
+export function isLoginValid(email: string, password: string) {
+  return !validateEmail(email) && !validatePassword(password, { min: 6 });
 }
 
 export function isRegisterValid(

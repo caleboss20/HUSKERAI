@@ -1,6 +1,6 @@
 /** @deprecated Import from `./marketplace` instead. Re-exports for older paths. */
 export {
-  BUYERS,
+  getAllBuyers,
   getBuyerById,
   type Buyer,
   type BuyerCategory,

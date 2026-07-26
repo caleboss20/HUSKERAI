@@ -23,6 +23,7 @@ import { getRolePermissions } from '../data/rolePermissions';
 import { navigationRef } from '../navigation/MainStackNavigator';
 import type { TabParamList } from '../navigation/types';
 import type { UserRole } from '../types';
+import { hydrateMarketplace, hydrateOrders } from '../data/marketplace';
 import { loadListingDraft } from '../utils/listingDraft';
 import { getUnreadNotifCount } from '../utils/notifications';
 
@@ -139,7 +140,11 @@ export default function Dashboard() {
 
   useFocusEffect(
     useCallback(() => {
-      void getUnreadNotifCount().then(setNotifCount);
+      // Home can be the first screen visited after login - the notification badge is derived
+      // from order/listing state, so make sure both caches are populated before counting.
+      void Promise.all([hydrateOrders(), hydrateMarketplace()]).then(() =>
+        getUnreadNotifCount().then(setNotifCount),
+      );
       void loadListingDraft().then((d) => setDraftBanner(Boolean(d?.title || d?.imageUri)));
     }, []),
   );

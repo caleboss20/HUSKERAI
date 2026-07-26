@@ -32,6 +32,7 @@ export function ConfirmPurchaseScreen({ navigation, route }: Props) {
   );
   const [qty, setQty] = useState(1);
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   const total = (listing?.priceGhs ?? 0) * qty;
 
@@ -77,24 +78,16 @@ export function ConfirmPurchaseScreen({ navigation, route }: Props) {
     setQty((prev) => Math.min(99, Math.max(1, prev + delta)));
   };
 
-  const handleConfirm = () => {
-    createOrder({
+  const handleConfirm = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    const order = await createOrder({
       listingId: listing.id,
-      buyerId: listing.sellerId.startsWith('m') ? listing.sellerId : null,
-      counterpartyName: listing.sellerName,
-      title: listing.title,
+      buyerId: null,
       quantity: qty,
-      grade: listing.grade ?? null,
-      unitPriceGhs: listing.priceGhs,
-      side: 'buy',
-      tag: listing.productType,
-      location: listing.location,
-      rating: listing.rating,
-      image: listing.image,
-      phone: listing.phone,
-      whatsapp: listing.whatsapp || listing.phone,
     });
-    setSubmitted(true);
+    setSubmitting(false);
+    if (order) setSubmitted(true);
   };
 
   return (

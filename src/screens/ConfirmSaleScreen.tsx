@@ -13,7 +13,6 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { moderateScale, scale, verticalScale } from 'react-native-size-matters';
 import { PrimaryCtaButton } from '../components/PrimaryCtaButton';
-import { useApp } from '../context/AppContext';
 import { createOrder, getBuyerById } from '../data/marketplace';
 import type { AppTheme } from '../theme/colors';
 import { useTheme } from '../theme/useTheme';
@@ -28,14 +27,15 @@ export function ConfirmSaleScreen({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
   const { theme, isDark } = useTheme();
   const styles = useMemo(() => makeStyles(theme), [theme]);
-  const { authDraft, userProfile } = useApp();
   const buyer = useMemo(() => getBuyerById(route.params.buyerId), [route.params.buyerId]);
   const [bags, setBags] = useState(1);
-  const [grade, setGrade] = useState<(typeof GRADES)[number]>('A');
+  // Defaults to (and, on submit, always uses) this specific offer's real grade - a buyer card now
+  // always represents one manufacturer's rate for one grade, so the picker is mostly informational.
+  const [grade, setGrade] = useState<(typeof GRADES)[number]>(buyer?.grade ?? 'A');
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   const total = (buyer?.offerGhs ?? 0) * bags;
-  const farmerName = authDraft.fullName?.trim() || 'Farmer';
 
   if (!buyer) {
     return (
@@ -79,26 +79,16 @@ export function ConfirmSaleScreen({ navigation, route }: Props) {
     setBags((prev) => Math.min(99, Math.max(1, prev + delta)));
   };
 
-  const handleConfirm = () => {
-    createOrder({
+  const handleConfirm = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    const order = await createOrder({
       listingId: null,
       buyerId: buyer.id,
-      counterpartyName: buyer.name,
-      requesterName: farmerName,
-      requesterPhone: userProfile.phone?.trim() || userProfile.whatsapp?.trim() || undefined,
-      phone: buyer.phone,
-      whatsapp: buyer.whatsapp || buyer.phone,
-      title: `Grade ${grade} husks from ${farmerName}`,
       quantity: bags,
-      grade,
-      unitPriceGhs: buyer.offerGhs,
-      side: 'sell',
-      tag: 'Raw husk',
-      location: buyer.location,
-      rating: buyer.rating,
-      image: buyer.image,
     });
-    setSubmitted(true);
+    setSubmitting(false);
+    if (order) setSubmitted(true);
   };
 
   return (

@@ -231,15 +231,13 @@ export function ListingDetailScreen({ navigation, route }: Props) {
             return;
           }
           if (key === 'sold') {
-            markListingSold(listing.id);
-            setTick((t) => t + 1);
             setSheet(null);
+            void markListingSold(listing.id).then(() => setTick((t) => t + 1));
             return;
           }
           if (key === 'delete') {
-            deleteListing(listing.id);
             setSheet(null);
-            navigation.goBack();
+            void deleteListing(listing.id).then(() => navigation.goBack());
           }
         }}
         onClose={() => setSheet(null)}

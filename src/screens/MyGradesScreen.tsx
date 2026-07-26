@@ -89,6 +89,7 @@ export function MyGradesScreen({ navigation }: Props) {
   const openBuyers = (record: ScanRecord) => {
     setScanResult(
       {
+        id: record.id,
         grade: record.grade,
         confidence: record.confidence,
         useCases: record.useCases,

@@ -22,6 +22,7 @@ import { useApp } from '../context/AppContext';
 import {
   applyMarketFilters,
   getListingsForRole,
+  hydrateMarketplace,
   listingImageSource,
   markListingSold,
   type Buyer,
@@ -139,7 +140,6 @@ export function MarketplaceScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      setTick((t) => t + 1);
       const nextTabs = tabsForRole(role);
       const wanted = route.params?.tab;
       if (wanted && nextTabs.some((t) => t.key === wanted)) {
@@ -147,6 +147,8 @@ export function MarketplaceScreen() {
       } else if (!nextTabs.some((t) => t.key === tab)) {
         setTab(nextTabs[0]?.key ?? 'all');
       }
+      void hydrateMarketplace().then(() => setTick((t) => t + 1));
+      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [role, tab, route.params?.tab]),
   );
 
@@ -500,8 +502,7 @@ export function MarketplaceScreen() {
                       <Pressable
                         style={styles.secondaryBtn}
                         onPress={() => {
-                          markListingSold(listing.id);
-                          setTick((t) => t + 1);
+                          void markListingSold(listing.id).then(() => setTick((t) => t + 1));
                         }}
                       >
                         <Text style={styles.secondaryBtnText}>Mark sold</Text>

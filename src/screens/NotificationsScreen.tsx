@@ -17,6 +17,7 @@ import { AppSheetModal } from '../components/AppSheetModal';
 import type { AppTheme } from '../theme/colors';
 import { useTheme } from '../theme/useTheme';
 import type { RootStackParamList } from '../navigation/types';
+import { hydrateMarketplace, hydrateOrders } from '../data/marketplace';
 import {
   buildAppNotifications,
   getClearedNotifIds,
@@ -39,9 +40,13 @@ export function NotificationsScreen({ navigation }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
 
   const refresh = useCallback(async () => {
+    // Notifications are derived from order/listing state - this screen can be the first one
+    // visited in a session, so make sure both caches are populated before reading them.
     const [cleared, read] = await Promise.all([
       getClearedNotifIds(),
       getReadNotifIds(),
+      hydrateOrders(),
+      hydrateMarketplace(),
     ]);
     setClearedIds(cleared);
     setItems(buildAppNotifications(read));

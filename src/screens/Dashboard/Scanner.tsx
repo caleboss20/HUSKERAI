@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   Pressable,
   StyleSheet,
   Text,
@@ -14,10 +15,12 @@ import { useApp } from '../../context/AppContext';
 import { navigationRef } from '../../navigation/MainStackNavigator';
 import { colors } from '../../theme/colors';
 import { HuskScanOverlay } from '../../components/HuskScanOverlay';
+import { ApiError, scansApi, type ScanResponse } from '../../api';
 
 type Grade = 'A' | 'B' | 'C';
 
 type LocalScanResult = {
+  id: string;
   grade: Grade;
   moisture: number; // percentage
   confidence: number; // percentage
@@ -34,38 +37,31 @@ const GRADE_COPY: Record<Grade, { label: string; color: string }> = {
   C: { label: 'Grade C — Degraded, compost only', color: '#F44336' },
 };
 
-// Mock result generator — swap for real model output later
-function getMockResult(): LocalScanResult {
-  const options: LocalScanResult[] = [
-    {
-      grade: 'A',
-      moisture: 18,
-      confidence: 94,
-      estimatedWeightKg: 45,
-      estimatedBags: 1,
-      recommendedUse: 'Poultry feed (up to 10% inclusion)',
-      note: 'Good condition. ~1 sac from scanned volume. Safe for feed manufacturers.',
-    },
-    {
-      grade: 'B',
-      moisture: 34,
-      confidence: 87,
-      estimatedWeightKg: 90,
-      estimatedBags: 2,
-      recommendedUse: 'Pig feed (up to 20% inclusion)',
-      note: 'Recommend fermentation before sale. Volume ≈ 2 sacs.',
-    },
-    {
-      grade: 'C',
-      moisture: 52,
-      confidence: 78,
-      estimatedWeightKg: 45,
-      estimatedBags: 1,
-      recommendedUse: 'Compost only',
-      note: 'Too degraded for feed. Volume ≈ 1 sac — best for biochar/compost.',
-    },
-  ];
-  return options[Math.floor(Math.random() * options.length)];
+function animalTypeLabel(animalType: string): string {
+  return animalType
+    .toLowerCase()
+    .split('_')
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+function toLocalResult(scan: ScanResponse, imageUri: string | null): LocalScanResult {
+  const topRecommendation = scan.feedGuidance.recommendations[0];
+  const recommendedUse = topRecommendation
+    ? `${animalTypeLabel(topRecommendation.animalType)} feed (up to ${topRecommendation.maxInclusionRatePercent}% inclusion)`
+    : 'Compost only';
+
+  return {
+    id: scan.id,
+    grade: scan.grade,
+    moisture: Math.round(scan.moistureEstimatePercent),
+    confidence: Math.round(scan.confidence * 100),
+    estimatedWeightKg: Math.round(scan.freshWeightKg ?? 0),
+    estimatedBags: scan.valueEstimate?.suggestedBags ?? 0,
+    recommendedUse,
+    note: scan.feedGuidance.summary,
+    imageUri,
+  };
 }
 
 /**
@@ -128,11 +124,23 @@ export function HuskScanScreen({ onBack }: { onBack: () => void }) {
       // continue without photo
     }
 
-    // Simulate model inference delay
-    setTimeout(() => {
-      setResult({ ...getMockResult(), imageUri });
+    if (!imageUri) {
+      Alert.alert('Could not capture photo', 'Please try again.');
       setIsAnalyzing(false);
-    }, 1400);
+      setIsScanning(true);
+      return;
+    }
+
+    try {
+      const scan = await scansApi.createScan(imageUri);
+      setResult(toLocalResult(scan, imageUri));
+    } catch (err) {
+      const message = err instanceof ApiError ? err.message : 'Please check your connection and try again.';
+      Alert.alert('Scan failed', message);
+      setIsScanning(true);
+    } finally {
+      setIsAnalyzing(false);
+    }
   };
 
   const handleScanAgain = () => {
@@ -143,6 +151,7 @@ export function HuskScanScreen({ onBack }: { onBack: () => void }) {
   const handleContinue = () => {
     if (!result) return;
     setScanResult({
+      id: result.id,
       grade: result.grade,
       confidence: result.confidence,
       imageUri: result.imageUri ?? null,

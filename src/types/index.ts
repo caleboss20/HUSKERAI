@@ -10,6 +10,7 @@ export type AppScreen =
   | 'register'
   | 'forgotPassword'
   | 'verifyCode'
+  | 'resetPassword'
   | 'whoAreYou'
   | 'endBuyerCategory'
   | 'completeProfile'
@@ -36,6 +37,9 @@ export type VerifyPurpose = 'login' | 'register' | 'reset';
 export type ManufacturerFocus = 'animal_feed' | 'biochar' | 'both' | null;
 
 export type ScanResult = {
+  /** Backend scan id - required to create a raw-husk listing from this scan. Null for a scan that
+   * hasn't round-tripped through the API yet. */
+  id: string | null;
   grade: HuskGrade;
   useCases: HuskUseCase[];
   confidence: number | null;

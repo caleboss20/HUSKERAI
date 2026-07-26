@@ -24,6 +24,7 @@ import { MyOrdersScreen } from '../screens/MyOrdersScreen';
 import { NotificationsScreen } from '../screens/NotificationsScreen';
 import { OnboardingScreen } from '../screens/OnboardingScreen';
 import { RegisterScreen } from '../screens/RegisterScreen';
+import { ResetPasswordScreen } from '../screens/ResetPasswordScreen';
 import { ScanMatchesScreen } from '../screens/ScanMatchesScreen';
 import { SplashScreen } from '../screens/SplashScreen';
 import { VerifyCodeScreen } from '../screens/VerifyCodeScreen';
@@ -89,6 +90,7 @@ function StackScreens() {
       <Stack.Screen name="Register" component={RegisterScreen} />
       <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
       <Stack.Screen name="VerifyCode" component={VerifyCodeScreen} />
+      <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
       <Stack.Screen name="WhoAreYou" component={WhoAreYouScreen} />
       <Stack.Screen
         name="EndBuyerCategory"

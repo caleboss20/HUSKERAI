@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Modal,
   Pressable,
@@ -18,6 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { moderateScale, scale, verticalScale } from 'react-native-size-matters';
 import { PrimaryCtaButton } from '../components/PrimaryCtaButton';
 import { useApp } from '../context/AppContext';
+import { ApiError } from '../api';
 import {
   createListing,
   getListingById,
@@ -299,7 +301,7 @@ export function CreateListingScreen({ navigation, route }: Props) {
     });
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (submitting) return;
     if (!imageUri) {
       setImageError(true);
@@ -307,64 +309,46 @@ export function CreateListingScreen({ navigation, route }: Props) {
     }
     if (!canSubmit || !userRole || !perms.canCreateListing) return;
 
-    const gradeNote =
-      kind === 'raw_husk' && grade === 'A'
-        ? `Fresh Grade A husks for feed · ${bags} bag${bags === 1 ? '' : 's'} · AI-priced.`
-        : kind === 'raw_husk' && grade === 'B'
-          ? `Grade B husks for mixed feed · ${bags} bag${bags === 1 ? '' : 's'} · AI-priced.`
-          : kind === 'raw_husk'
-            ? `Grade C husks for biochar/compost · ${bags} bag${bags === 1 ? '' : 's'} · AI-priced.`
-            : title.trim();
-
     setSubmitting(true);
-
-    // Simulate backend create/update latency
-    setTimeout(() => {
+    try {
       let listingIdOut: string | null = listingId ?? null;
 
       if (editing && listingId) {
-        updateListing(listingId, {
+        await updateListing(listingId, {
           title: title.trim(),
           productType: productType.trim(),
-          ...(kind === 'raw_husk'
-            ? { grade, quantityBags: bags, aiPriced: true }
-            : {}),
           priceGhs: unitPriceGhs,
-          imageUri,
-          about: gradeNote,
-          phone: userProfile.showContactOnMarket ? userProfile.phone : undefined,
-          whatsapp: userProfile.showContactOnMarket
-            ? userProfile.whatsapp || userProfile.phone
-            : undefined,
+          quantityBags: kind === 'processed' ? bags : undefined,
         });
         listingIdOut = listingId;
-      } else if (userRole) {
-        const created = createListing({
+      } else {
+        // Raw-husk quantity is derived server-side from the scan's real dried weight, not the
+        // bags stepper above (that stays as a price/total preview) - only processed listings,
+        // which have no scan behind them, use a manually declared quantity.
+        const created = await createListing({
           kind,
           sellerRole: userRole,
-          sellerName,
           title: title.trim(),
           productType: productType.trim(),
           grade: kind === 'raw_husk' ? grade : undefined,
           priceGhs: unitPriceGhs,
-          quantityBags: kind === 'raw_husk' ? bags : undefined,
-          aiPriced: kind === 'raw_husk',
-          location,
-          phone: userProfile.showContactOnMarket ? userProfile.phone : undefined,
-          whatsapp: userProfile.showContactOnMarket
-            ? userProfile.whatsapp || userProfile.phone
-            : undefined,
-          imageUri,
-          about: gradeNote,
+          quantityBags: kind === 'processed' ? bags : undefined,
+          scanId: kind === 'raw_husk' ? (scanResult.id ?? undefined) : undefined,
         });
         listingIdOut = created.id;
         void clearListingDraft();
       }
 
       setCreatedListingId(listingIdOut);
-      setSubmitting(false);
       setSuccessOpen(true);
-    }, 1400);
+    } catch (err) {
+      Alert.alert(
+        'Could not publish listing',
+        err instanceof ApiError ? err.message : 'Please check your connection and try again.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const openScanForGrade = () => {

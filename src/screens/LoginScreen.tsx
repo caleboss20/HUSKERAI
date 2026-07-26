@@ -20,7 +20,7 @@ import { authLayout } from '../theme/authLayout';
 import { colors } from '../theme/colors';
 import {
   isLoginValid,
-  validateFullName,
+  validateEmail,
   validatePassword,
 } from '../utils/authValidation';
 
@@ -35,26 +35,24 @@ export function LoginScreen() {
     login,
   } = useApp();
   const [showPassword, setShowPassword] = useState(false);
-  const [touched, setTouched] = useState({ fullName: false, password: false });
+  const [touched, setTouched] = useState({ email: false, password: false });
   const [submitAttempted, setSubmitAttempted] = useState(false);
 
-  const nameError =
-    touched.fullName || submitAttempted
-      ? validateFullName(authDraft.fullName)
-      : null;
+  const emailError =
+    touched.email || submitAttempted ? validateEmail(authDraft.email) : null;
   const passwordError =
     touched.password || submitAttempted
       ? validatePassword(authDraft.password, { min: 6 })
       : null;
 
   const formValid = useMemo(
-    () => isLoginValid(authDraft.fullName, authDraft.password),
-    [authDraft.fullName, authDraft.password],
+    () => isLoginValid(authDraft.email, authDraft.password),
+    [authDraft.email, authDraft.password],
   );
 
   const onSubmit = () => {
     setSubmitAttempted(true);
-    setTouched({ fullName: true, password: true });
+    setTouched({ email: true, password: true });
     if (!formValid) return;
     login();
   };
@@ -105,17 +103,18 @@ export function LoginScreen() {
             </View>
 
             <AuthTextField
-              icon="person-outline"
-              placeholder="Full Name"
-              value={authDraft.fullName}
-              onChangeText={(fullName) => {
-                updateAuthDraft({ fullName });
-                setTouched((prev) => ({ ...prev, fullName: true }));
+              icon="mail-outline"
+              placeholder="user@mail.com"
+              value={authDraft.email}
+              onChangeText={(email) => {
+                updateAuthDraft({ email });
+                setTouched((prev) => ({ ...prev, email: true }));
               }}
-              onBlur={() => setTouched((prev) => ({ ...prev, fullName: true }))}
-              autoCapitalize="words"
-              error={nameError}
-              isValid={!validateFullName(authDraft.fullName) && touched.fullName}
+              onBlur={() => setTouched((prev) => ({ ...prev, email: true }))}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              error={emailError}
+              isValid={!validateEmail(authDraft.email) && touched.email}
             />
 
             <AuthTextField
