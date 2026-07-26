@@ -9,10 +9,17 @@ import com.huskerai.backend.common.exception.ResourceNotFoundException;
 import com.huskerai.backend.marketplace.dto.CreateOrderRequest;
 import com.huskerai.backend.marketplace.dto.OrderResponse;
 import com.huskerai.backend.user.User;
+import com.huskerai.backend.user.UserProfile;
+import com.huskerai.backend.user.UserProfileRepository;
 import com.huskerai.backend.user.UserRepository;
 import com.huskerai.backend.user.UserRole;
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -43,6 +50,7 @@ public class OrderService {
   private final OrderRepository orderRepository;
   private final ListingRepository listingRepository;
   private final UserRepository userRepository;
+  private final UserProfileRepository userProfileRepository;
 
   @Transactional
   public OrderResponse create(AuthenticatedUser principal, UUID listingId, CreateOrderRequest request) {
@@ -80,7 +88,7 @@ public class OrderService {
     listing.setStatus(ListingStatus.RESERVED);
     listingRepository.save(listing);
 
-    return OrderResponse.from(order, principal.id());
+    return toResponse(order, principal.id());
   }
 
   /**
@@ -111,14 +119,29 @@ public class OrderService {
   public OrderResponse get(AuthenticatedUser principal, UUID orderId) {
     Order order = requireOrder(orderId);
     requireParty(principal, order);
-    return OrderResponse.from(order, principal.id());
+    return toResponse(order, principal.id());
   }
 
   @Transactional(readOnly = true)
   public Page<OrderResponse> mine(UUID userId, Pageable pageable) {
-    return orderRepository
-        .findByBuyer_IdOrSeller_IdOrderByCreatedAtDesc(userId, userId, pageable)
-        .map(order -> OrderResponse.from(order, userId));
+    Page<Order> page =
+        orderRepository.findByBuyer_IdOrSeller_IdOrderByCreatedAtDesc(userId, userId, pageable);
+    Map<UUID, UserProfile> profilesByUserId =
+        userProfileRepository
+            .findByUser_IdIn(
+                page.getContent().stream()
+                    .flatMap(o -> Stream.of(o.getBuyer().getId(), o.getSeller().getId()))
+                    .distinct()
+                    .toList())
+            .stream()
+            .collect(Collectors.toMap(p -> p.getUser().getId(), Function.identity()));
+    return page.map(
+        order ->
+            OrderResponse.from(
+                order,
+                userId,
+                profilesByUserId.get(order.getBuyer().getId()),
+                profilesByUserId.get(order.getSeller().getId())));
   }
 
   @Transactional
@@ -127,7 +150,7 @@ public class OrderService {
     requireSeller(principal, order);
     requireStatus(order, OrderStatus.PENDING);
     order.setStatus(OrderStatus.ACCEPTED);
-    return OrderResponse.from(orderRepository.save(order), principal.id());
+    return toResponse(orderRepository.save(order), principal.id());
   }
 
   @Transactional
@@ -137,7 +160,7 @@ public class OrderService {
     requireStatus(order, OrderStatus.PENDING);
     order.setStatus(OrderStatus.REJECTED);
     releaseListing(order.getListing());
-    return OrderResponse.from(orderRepository.save(order), principal.id());
+    return toResponse(orderRepository.save(order), principal.id());
   }
 
   @Transactional
@@ -155,7 +178,7 @@ public class OrderService {
 
     order.setStatus(OrderStatus.CANCELLED);
     releaseListing(order.getListing());
-    return OrderResponse.from(orderRepository.save(order), principal.id());
+    return toResponse(orderRepository.save(order), principal.id());
   }
 
   @Transactional
@@ -169,7 +192,13 @@ public class OrderService {
     listing.setStatus(ListingStatus.SOLD);
     listingRepository.save(listing);
 
-    return OrderResponse.from(orderRepository.save(order), principal.id());
+    return toResponse(orderRepository.save(order), principal.id());
+  }
+
+  private OrderResponse toResponse(Order order, UUID viewerId) {
+    UserProfile buyerProfile = userProfileRepository.findByUser_Id(order.getBuyer().getId()).orElse(null);
+    UserProfile sellerProfile = userProfileRepository.findByUser_Id(order.getSeller().getId()).orElse(null);
+    return OrderResponse.from(order, viewerId, buyerProfile, sellerProfile);
   }
 
   private void releaseListing(Listing listing) {

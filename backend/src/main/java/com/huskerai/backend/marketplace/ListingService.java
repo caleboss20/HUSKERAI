@@ -21,7 +21,11 @@ import com.huskerai.backend.valorization.ValueEstimationService;
 import com.huskerai.backend.valorization.dto.ValueEstimateResponse;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -55,14 +59,20 @@ public class ListingService {
   public ListingResponse create(AuthenticatedUser principal, CreateListingRequest request) {
     validateRoleForCreate(principal.role(), request.direction(), request.kind());
 
+    UserProfile ownerProfile = userProfileRepository.findByUser_Id(principal.id()).orElse(null);
+
     User owner = userRepository.getReferenceById(principal.id());
     Listing listing = new Listing();
     listing.setOwner(owner);
     listing.setDirection(request.direction());
     listing.setKind(request.kind());
+    listing.setTitle(
+        request.title() != null && !request.title().isBlank()
+            ? request.title().trim()
+            : defaultTitle(request));
     listing.setPricePerKg(
         request.pricePerBagGhs().divide(Units.KG_PER_BAG, 4, RoundingMode.HALF_UP));
-    listing.setRegion(resolveRegion(principal.id()));
+    listing.setRegion(ownerProfile != null ? ownerProfile.getRegion() : null);
     listing.setStatus(ListingStatus.LISTED);
 
     if (request.kind() == ListingKind.RAW_HUSK) {
@@ -88,7 +98,7 @@ public class ListingService {
       listing.setQuantityKg(BigDecimal.valueOf(request.quantityBags()).multiply(Units.KG_PER_BAG));
     }
 
-    return ListingResponse.from(listingRepository.save(listing));
+    return ListingResponse.from(listingRepository.save(listing), ownerProfile);
   }
 
   private void populateFromScan(Listing listing, UUID ownerId, UUID scanId) {
@@ -115,6 +125,17 @@ public class ListingService {
     listing.setEstimatedValue(valueEstimate.estimatedValue());
   }
 
+  private String defaultTitle(CreateListingRequest request) {
+    if (request.kind() == ListingKind.PROCESSED) {
+      return request.productType() != null && !request.productType().isBlank()
+          ? request.productType().trim()
+          : "Processed husk product";
+    }
+    return request.grade() != null
+        ? "Grade %s husks".formatted(request.grade())
+        : "Cocoa husks";
+  }
+
   private void validateRoleForCreate(UserRole role, ListingDirection direction, ListingKind kind) {
     if (role == null) {
       throw new ForbiddenException("Complete your account setup before creating a listing");
@@ -132,19 +153,14 @@ public class ListingService {
     }
   }
 
-  private String resolveRegion(UUID userId) {
-    return userProfileRepository
-        .findByUser_Id(userId)
-        .map(UserProfile::getRegion)
-        .orElse(null);
-  }
-
   // readOnly transactions below: ListingResponse.from() lazily reads listing.getOwner() - with
   // open-in-view disabled (deliberately - see Phase 0), that proxy is only resolvable while the
   // Hibernate session is still open, i.e. for the duration of a transaction.
   @Transactional(readOnly = true)
   public ListingResponse get(UUID id) {
-    return ListingResponse.from(requireListing(id));
+    Listing listing = requireListing(id);
+    UserProfile profile = userProfileRepository.findByUser_Id(listing.getOwner().getId()).orElse(null);
+    return ListingResponse.from(listing, profile);
   }
 
   @Transactional(readOnly = true)
@@ -155,28 +171,51 @@ public class ListingService {
       ListingDirection direction,
       ListingKind kind,
       Pageable pageable) {
-    return listingRepository
-        .search(region, grade, status, direction, kind, pageable)
-        .map(ListingResponse::from);
+    Page<Listing> page = listingRepository.search(region, grade, status, direction, kind, pageable);
+    Map<UUID, UserProfile> profilesByOwnerId = profilesByOwnerId(page.getContent());
+    return page.map(l -> ListingResponse.from(l, profilesByOwnerId.get(l.getOwner().getId())));
   }
 
   @Transactional(readOnly = true)
   public Page<ListingResponse> mine(UUID ownerId, Pageable pageable) {
-    return listingRepository
-        .findByOwner_IdOrderByCreatedAtDesc(ownerId, pageable)
-        .map(ListingResponse::from);
+    Page<Listing> page = listingRepository.findByOwner_IdOrderByCreatedAtDesc(ownerId, pageable);
+    Map<UUID, UserProfile> profilesByOwnerId = profilesByOwnerId(page.getContent());
+    return page.map(l -> ListingResponse.from(l, profilesByOwnerId.get(l.getOwner().getId())));
   }
 
+  private Map<UUID, UserProfile> profilesByOwnerId(List<Listing> listings) {
+    var ownerIds = listings.stream().map(l -> l.getOwner().getId()).distinct().toList();
+    return userProfileRepository.findByUser_IdIn(ownerIds).stream()
+        .collect(Collectors.toMap(p -> p.getUser().getId(), Function.identity()));
+  }
+
+  /**
+   * Patches whichever fields are present. {@code grade}/{@code scan}-derived quantity are
+   * deliberately not editable here for RAW_HUSK+SELLING listings - they're a snapshot of a real
+   * weighed batch (see the class javadoc); {@code quantityBags} only applies to PROCESSED listings,
+   * where it was manually declared in the first place.
+   */
   @Transactional
-  public ListingResponse updatePrice(
-      AuthenticatedUser principal, UUID id, UpdateListingRequest request) {
+  public ListingResponse update(AuthenticatedUser principal, UUID id, UpdateListingRequest request) {
     Listing listing = requireOwnedListing(principal.id(), id);
     if (listing.getStatus() != ListingStatus.LISTED) {
       throw new ConflictException("Only listings that are currently listed can be updated");
     }
-    listing.setPricePerKg(
-        request.pricePerBagGhs().divide(Units.KG_PER_BAG, 4, RoundingMode.HALF_UP));
-    return ListingResponse.from(listingRepository.save(listing));
+    if (request.title() != null && !request.title().isBlank()) {
+      listing.setTitle(request.title().trim());
+    }
+    if (request.productType() != null && !request.productType().isBlank()) {
+      listing.setProductType(request.productType().trim());
+    }
+    if (request.pricePerBagGhs() != null) {
+      listing.setPricePerKg(
+          request.pricePerBagGhs().divide(Units.KG_PER_BAG, 4, RoundingMode.HALF_UP));
+    }
+    if (request.quantityBags() != null && listing.getKind() == ListingKind.PROCESSED) {
+      listing.setQuantityKg(BigDecimal.valueOf(request.quantityBags()).multiply(Units.KG_PER_BAG));
+    }
+    UserProfile profile = userProfileRepository.findByUser_Id(principal.id()).orElse(null);
+    return ListingResponse.from(listingRepository.save(listing), profile);
   }
 
   @Transactional
@@ -186,7 +225,8 @@ public class ListingService {
       throw new ConflictException("Listing cannot be cancelled from its current status");
     }
     listing.setStatus(ListingStatus.CANCELLED);
-    return ListingResponse.from(listingRepository.save(listing));
+    UserProfile profile = userProfileRepository.findByUser_Id(principal.id()).orElse(null);
+    return ListingResponse.from(listingRepository.save(listing), profile);
   }
 
   private Listing requireListing(UUID id) {

@@ -6,6 +6,7 @@ import com.huskerai.backend.marketplace.Listing;
 import com.huskerai.backend.marketplace.ListingDirection;
 import com.huskerai.backend.marketplace.ListingKind;
 import com.huskerai.backend.marketplace.ListingStatus;
+import com.huskerai.backend.user.UserProfile;
 import com.huskerai.backend.user.UserRole;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -17,9 +18,13 @@ public record ListingResponse(
     UUID ownerId,
     String ownerName,
     UserRole ownerRole,
+    String ownerPhone,
+    String ownerWhatsapp,
+    boolean ownerVerified,
     String region,
     ListingDirection direction,
     ListingKind kind,
+    String title,
     HuskGrade grade,
     String productType,
     Integer quantityBags,
@@ -29,7 +34,9 @@ public record ListingResponse(
     ListingStatus status,
     Instant createdAt) {
 
-  public static ListingResponse from(Listing listing) {
+  /** {@code ownerProfile} may be null (no profile yet) - contact fields are hidden either way
+   * when {@code showContactOnMarket} is off, matching {@code ManufacturerSummaryResponse}. */
+  public static ListingResponse from(Listing listing, UserProfile ownerProfile) {
     Integer quantityBags =
         listing.getQuantityKg() == null
             ? null
@@ -43,14 +50,19 @@ public record ListingResponse(
         listing.getQuantityKg() == null
             ? null
             : listing.getQuantityKg().multiply(listing.getPricePerKg()).setScale(2, RoundingMode.HALF_UP);
+    boolean showContact = ownerProfile == null || ownerProfile.isShowContactOnMarket();
     return new ListingResponse(
         listing.getId(),
         listing.getOwner().getId(),
         listing.getOwner().getFullName(),
         listing.getOwner().getRole(),
+        showContact && ownerProfile != null ? ownerProfile.getPhone() : null,
+        showContact && ownerProfile != null ? ownerProfile.getWhatsapp() : null,
+        ownerProfile != null && ownerProfile.getGhanaCardImageKey() != null,
         listing.getRegion(),
         listing.getDirection(),
         listing.getKind(),
+        listing.getTitle(),
         listing.getGrade(),
         listing.getProductType(),
         quantityBags,

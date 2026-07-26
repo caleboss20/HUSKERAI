@@ -18,6 +18,7 @@ import java.util.UUID;
 public record CreateListingRequest(
     @NotNull ListingDirection direction,
     @NotNull ListingKind kind,
+    @Size(max = 150) String title,
     UUID scanId,
     HuskGrade grade,
     @Size(max = 100) String productType,

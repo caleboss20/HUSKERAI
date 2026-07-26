@@ -55,6 +55,10 @@ public class Listing extends BaseEntity {
   @Column(nullable = false, length = 10)
   private ListingKind kind;
 
+  /** User-facing headline, e.g. "Grade A fresh husks" - free text, shown on marketplace cards. */
+  @Column(length = 150)
+  private String title;
+
   /** Only meaningful for {@code kind=PROCESSED} (e.g. "Poultry feed", "Biochar"). */
   @Column(name = "product_type")
   private String productType;

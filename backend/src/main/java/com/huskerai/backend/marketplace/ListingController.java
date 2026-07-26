@@ -62,11 +62,11 @@ public class ListingController {
   }
 
   @PatchMapping("/{id}")
-  public ApiResponse<ListingResponse> updatePrice(
+  public ApiResponse<ListingResponse> update(
       @AuthenticationPrincipal AuthenticatedUser principal,
       @PathVariable UUID id,
       @Valid @RequestBody UpdateListingRequest request) {
-    return ApiResponse.ok(listingService.updatePrice(principal, id, request));
+    return ApiResponse.ok(listingService.update(principal, id, request));
   }
 
   @PostMapping("/{id}/cancel")
