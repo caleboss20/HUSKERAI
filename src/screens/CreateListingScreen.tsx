@@ -1017,7 +1017,7 @@ function makeStyles(theme: AppTheme) {
     },
     overlay: {
       flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.45)',
+      backgroundColor: theme.overlay,
       alignItems: 'center',
       justifyContent: 'center',
       paddingHorizontal: scale(28),
@@ -1030,6 +1030,8 @@ function makeStyles(theme: AppTheme) {
       paddingVertical: verticalScale(28),
       alignItems: 'center',
       gap: verticalScale(10),
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.border,
     },
     overlayTitle: {
       color: theme.text,
@@ -1050,6 +1052,8 @@ function makeStyles(theme: AppTheme) {
       paddingHorizontal: scale(20),
       paddingVertical: verticalScale(24),
       alignItems: 'center',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.border,
     },
     secondaryLink: {
       marginTop: verticalScale(14),

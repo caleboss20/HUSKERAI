@@ -381,19 +381,19 @@ export function MyOrdersScreen({ navigation }: Props) {
                         </Text>
                       </Pressable>
                     ) : (
-                      <View style={styles.completeCol}>
-                        <Text style={styles.pickupHint}>
-                          Arrange pickup, then confirm when bags are exchanged.
-                        </Text>
-                        <Pressable
-                          style={styles.primaryBtn}
-                          onPress={() => setStatus(order.id, 'completed')}
-                        >
-                          <Text style={styles.primaryBtnText}>Confirm pickup done</Text>
-                        </Pressable>
-                      </View>
+                      <Pressable
+                        style={styles.primaryBtn}
+                        onPress={() => setStatus(order.id, 'completed')}
+                      >
+                        <Text style={styles.primaryBtnText}>Confirm pickup</Text>
+                      </Pressable>
                     )}
                   </View>
+                  {order.status === 'accepted' ? (
+                    <Text style={styles.pickupHint}>
+                      Arrange pickup, then confirm when bags are exchanged.
+                    </Text>
+                  ) : null}
                 </View>
               ) : null}
 
@@ -655,11 +655,11 @@ function makeStyles(theme: AppTheme) {
       flexDirection: 'row',
       gap: scale(10),
       marginTop: verticalScale(12),
-      alignItems: 'center',
+      alignItems: 'stretch',
     },
     waitingPill: {
       flex: 1,
-      height: verticalScale(40),
+      minHeight: verticalScale(44),
       borderRadius: moderateScale(12),
       backgroundColor: theme.bgMuted,
       alignItems: 'center',
@@ -696,49 +696,52 @@ function makeStyles(theme: AppTheme) {
       fontSize: moderateScale(12),
       fontWeight: '700',
     },
-    completeCol: {
-      flex: 1,
-      gap: verticalScale(6),
-    },
     pickupHint: {
+      marginTop: verticalScale(8),
       color: theme.textMuted,
       fontSize: moderateScale(11),
       fontWeight: '600',
       textAlign: 'center',
+      lineHeight: moderateScale(15),
     },
     secondaryBtn: {
       flex: 1,
-      height: verticalScale(40),
+      minHeight: verticalScale(44),
       borderRadius: moderateScale(12),
       backgroundColor: theme.bgMuted,
       alignItems: 'center',
       justifyContent: 'center',
+      paddingHorizontal: scale(8),
     },
     secondaryBtnText: {
       color: theme.text,
       fontSize: moderateScale(13),
       fontWeight: '700',
+      textAlign: 'center',
     },
     primaryBtn: {
       flex: 1,
-      height: verticalScale(40),
+      minHeight: verticalScale(44),
       borderRadius: moderateScale(12),
       backgroundColor: theme.cta,
       alignItems: 'center',
       justifyContent: 'center',
+      paddingHorizontal: scale(8),
     },
     fullPrimaryBtn: {
       marginTop: verticalScale(12),
-      height: verticalScale(40),
+      minHeight: verticalScale(44),
       borderRadius: moderateScale(12),
       backgroundColor: theme.cta,
       alignItems: 'center',
       justifyContent: 'center',
+      paddingHorizontal: scale(8),
     },
     primaryBtnText: {
       color: theme.ctaText,
       fontSize: moderateScale(13),
       fontWeight: '800',
+      textAlign: 'center',
     },
     empty: {
       paddingVertical: verticalScale(64),

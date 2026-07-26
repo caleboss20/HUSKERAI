@@ -20,12 +20,6 @@ import type { RootStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ScanMatches'>;
 
-const GRADE_HINT: Record<'A' | 'B' | 'C', string> = {
-  A: 'Fresh Grade A husks — feed mills pay more for these.',
-  B: 'Grade B husks — good for many feed buyers.',
-  C: 'Lower grade — best matched to compost / biochar plants.',
-};
-
 export function ScanMatchesScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { theme, isDark } = useTheme();
@@ -61,21 +55,6 @@ export function ScanMatchesScreen({ navigation }: Props) {
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.gradeCard}>
-          <View style={styles.gradeBadge}>
-            <Text style={styles.gradeBadgeText}>{grade}</Text>
-          </View>
-          <View style={styles.gradeCopy}>
-            <Text style={styles.gradeTitle}>Grade {grade} scan</Text>
-            <Text style={styles.gradeSub}>{GRADE_HINT[grade]}</Text>
-            {scanResult.confidence != null ? (
-              <Text style={styles.gradeMeta}>
-                {Math.round(scanResult.confidence)}% confidence
-              </Text>
-            ) : null}
-          </View>
-        </View>
-
         <Pressable
           style={styles.listScanCta}
           onPress={() => navigation.navigate('CreateListing', { fromScan: true })}
@@ -209,46 +188,6 @@ function makeStyles(theme: AppTheme) {
     list: {
       paddingHorizontal: scale(16),
       gap: verticalScale(14),
-    },
-    gradeCard: {
-      flexDirection: 'row',
-      gap: scale(12),
-      backgroundColor: theme.bgElevated,
-      borderRadius: moderateScale(16),
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: theme.border,
-      padding: scale(14),
-    },
-    gradeBadge: {
-      width: moderateScale(48),
-      height: moderateScale(48),
-      borderRadius: moderateScale(14),
-      backgroundColor: theme.cta,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    gradeBadgeText: {
-      color: theme.ctaText,
-      fontSize: moderateScale(22),
-      fontWeight: '800',
-    },
-    gradeCopy: { flex: 1 },
-    gradeTitle: {
-      color: theme.text,
-      fontSize: moderateScale(15),
-      fontWeight: '800',
-    },
-    gradeSub: {
-      marginTop: 2,
-      color: theme.textSecondary,
-      fontSize: moderateScale(12),
-      lineHeight: moderateScale(17),
-    },
-    gradeMeta: {
-      marginTop: verticalScale(4),
-      color: theme.textMuted,
-      fontSize: moderateScale(11),
-      fontWeight: '600',
     },
     listScanCta: {
       flexDirection: 'row',
