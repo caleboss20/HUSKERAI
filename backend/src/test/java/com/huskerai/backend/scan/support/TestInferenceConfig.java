@@ -13,6 +13,6 @@ public class TestInferenceConfig {
   @Bean
   @Primary
   public InferenceClient inferenceClient() {
-    return new FixedInferenceClient(new InferenceResult(HuskGrade.A, 0.92, 14, 18.5, "test-fixed-v1"));
+    return new FixedInferenceClient(new InferenceResult(HuskGrade.A, 0.92, 14, 18.5, 25.0, "test-fixed-v1"));
   }
 }

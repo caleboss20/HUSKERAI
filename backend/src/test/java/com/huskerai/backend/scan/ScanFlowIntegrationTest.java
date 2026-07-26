@@ -54,7 +54,7 @@ class ScanFlowIntegrationTest {
 
   @Test
   void gradeAScanReturnsFeedGuidanceAndValueEstimate() throws Exception {
-    fixedClient().setResult(new InferenceResult(HuskGrade.A, 0.92, 14, 18.5, "test-fixed-v1"));
+    fixedClient().setResult(new InferenceResult(HuskGrade.A, 0.92, 14, 18.5, 25.0, "test-fixed-v1"));
     String accessToken = registerVerifiedFarmer();
 
     MockMultipartFile image =
@@ -69,6 +69,7 @@ class ScanFlowIntegrationTest {
                     .header("Authorization", "Bearer " + accessToken))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.grade").value("A"))
+            .andExpect(jsonPath("$.data.useCases[0]").value("FEED"))
             .andExpect(jsonPath("$.data.confidence").value(0.92))
             .andExpect(jsonPath("$.data.huskCount").value(14))
             .andExpect(jsonPath("$.data.imageUrl").isNotEmpty())
@@ -77,6 +78,8 @@ class ScanFlowIntegrationTest {
             .andExpect(jsonPath("$.data.valueEstimate.driedWeightKg").value(10.0))
             // seeded prices: MAIZE 4.50 + SOYA_BEAN_MEAL 9.50 -> avg 7.00 ; 10.00 * 7.00 * 1.00 = 70.00
             .andExpect(jsonPath("$.data.valueEstimate.estimatedValue").value(70.0))
+            // pricePerBagGhs = pricePerKg (7.00) x 45
+            .andExpect(jsonPath("$.data.valueEstimate.pricePerBagGhs").value(315.0))
             .andReturn();
 
     JsonNode created = objectMapper.readTree(createResult.getResponse().getContentAsString());
@@ -107,7 +110,7 @@ class ScanFlowIntegrationTest {
 
   @Test
   void gradeCScanHasNoFeedRecommendationsButStillGetsAHeavilyDiscountedValue() throws Exception {
-    fixedClient().setResult(new InferenceResult(HuskGrade.C, 0.61, 9, 58.0, "test-fixed-v1"));
+    fixedClient().setResult(new InferenceResult(HuskGrade.C, 0.61, 9, 58.0, 20.0, "test-fixed-v1"));
     String accessToken = registerVerifiedFarmer();
 
     MockMultipartFile image =
@@ -121,6 +124,7 @@ class ScanFlowIntegrationTest {
                 .header("Authorization", "Bearer " + accessToken))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.grade").value("C"))
+        .andExpect(jsonPath("$.data.useCases[0]").value("OTHER"))
         .andExpect(jsonPath("$.data.feedGuidance.recommendations").isEmpty())
         .andExpect(jsonPath("$.data.feedGuidance.summary", org.hamcrest.Matchers.containsStringIgnoringCase("compost")))
         // 10.00 (dried) * 7.00 (avg price) * 0.25 = 17.50
@@ -129,7 +133,7 @@ class ScanFlowIntegrationTest {
 
   @Test
   void aUserCannotAccessAnotherUsersScan() throws Exception {
-    fixedClient().setResult(new InferenceResult(HuskGrade.A, 0.9, 10, 20.0, "test-fixed-v1"));
+    fixedClient().setResult(new InferenceResult(HuskGrade.A, 0.9, 10, 20.0, 15.0, "test-fixed-v1"));
     String ownerToken = registerVerifiedFarmer();
 
     MockMultipartFile image =
@@ -158,7 +162,7 @@ class ScanFlowIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                    {"fullName":"Scan Tester","email":"%s","password":"password123","role":"FARMER"}
+                    {"fullName":"Scan Tester","email":"%s","password":"password123"}
                     """
                         .formatted(email)))
         .andExpect(status().isOk());

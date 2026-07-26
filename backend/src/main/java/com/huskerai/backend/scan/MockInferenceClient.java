@@ -37,8 +37,17 @@ public class MockInferenceClient implements InferenceClient {
 
     int huskCount = 5 + random.nextInt(40);
 
+    // ~0.35-0.5kg fresh weight per husk, so a photo's estimate scales with how many are in frame.
+    double perHuskWeightKg = 0.35 + random.nextDouble() * 0.15;
+    double estimatedFreshWeightKg = huskCount * perHuskWeightKg;
+
     return new InferenceResult(
-        grade, round2(confidence), huskCount, round2(moisturePercent), MODEL_VERSION);
+        grade,
+        round2(confidence),
+        huskCount,
+        round2(moisturePercent),
+        round2(estimatedFreshWeightKg),
+        MODEL_VERSION);
   }
 
   private double round2(double value) {

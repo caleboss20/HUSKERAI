@@ -10,6 +10,7 @@ import com.huskerai.backend.valorization.FeedRecommendationService;
 import com.huskerai.backend.valorization.ValueEstimationService;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -34,13 +35,20 @@ public class ScanService {
   private final ValueEstimationService valueEstimationService;
 
   @Transactional
-  public ScanResponse createScan(UUID userId, MultipartFile image, BigDecimal freshWeightKg) {
+  public ScanResponse createScan(UUID userId, MultipartFile image, BigDecimal manualFreshWeightKg) {
     validateImage(image);
     byte[] bytes = readBytes(image);
 
     // Run inference before touching storage: if it fails, nothing has been written anywhere.
     InferenceResult result = inferenceClient.analyze(bytes, image.getContentType());
     String key = storageService.upload(bytes, image.getContentType(), "scans/" + userId);
+
+    // The AI's own weight estimate is the default - a manual weigh-in (if supplied) overrides it,
+    // and PATCH /scans/{id} can correct it later either way.
+    BigDecimal freshWeightKg =
+        manualFreshWeightKg != null
+            ? manualFreshWeightKg
+            : BigDecimal.valueOf(result.estimatedFreshWeightKg()).setScale(2, RoundingMode.HALF_UP);
 
     Scan scan = new Scan();
     scan.setUser(userRepository.getReferenceById(userId));
@@ -63,7 +71,14 @@ public class ScanService {
   public Page<ScanSummaryResponse> listForUser(UUID userId, Pageable pageable) {
     return scanRepository
         .findByUser_IdOrderByCreatedAtDesc(userId, pageable)
-        .map(scan -> ScanSummaryResponse.from(scan, storageService.getPublicUrl(scan.getImageKey())));
+        .map(
+            scan ->
+                ScanSummaryResponse.from(
+                    scan,
+                    storageService.getPublicUrl(scan.getImageKey()),
+                    scan.getFreshWeightKg() != null
+                        ? valueEstimationService.driedWeightKg(scan.getFreshWeightKg())
+                        : null));
   }
 
   @Transactional

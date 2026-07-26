@@ -26,12 +26,10 @@ public class User extends BaseEntity {
   @Column(name = "password_hash", nullable = false)
   private String passwordHash;
 
+  /** Null until the WhoAreYouScreen step completes - registration no longer collects a role. */
   @Enumerated(EnumType.STRING)
-  @Column(nullable = false, length = 20)
+  @Column(length = 20)
   private UserRole role;
-
-  @Column(length = 100)
-  private String region;
 
   @Enumerated(EnumType.STRING)
   @Column(nullable = false, length = 30)

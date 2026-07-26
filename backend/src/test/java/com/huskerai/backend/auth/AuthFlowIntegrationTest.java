@@ -1,6 +1,7 @@
 package com.huskerai.backend.auth;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -48,7 +49,7 @@ class AuthFlowIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                    {"fullName":"Ama Owusu","email":"%s","password":"password123","role":"FARMER","region":"Ashanti"}
+                    {"fullName":"Ama Owusu","email":"%s","password":"password123"}
                     """
                         .formatted(email)))
         .andExpect(status().isOk())
@@ -80,6 +81,28 @@ class AuthFlowIntegrationTest {
         .perform(get("/api/v1/users/me").header("Authorization", "Bearer " + accessToken))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.email").value(email))
+        .andExpect(jsonPath("$.data.role").doesNotExist());
+
+    // Role is collected post-verification (WhoAreYouScreen), not at registration - the endpoint
+    // returns a fresh token pair since the old access token's role claim would otherwise be stale.
+    MvcResult roleResult =
+        mockMvc
+            .perform(
+                patch("/api/v1/users/me/role")
+                    .header("Authorization", "Bearer " + accessToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"role":"FARMER"}
+                        """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.user.role").value("FARMER"))
+            .andReturn();
+    accessToken =
+        objectMapper.readTree(roleResult.getResponse().getContentAsString()).at("/data/accessToken").asText();
+
+    mockMvc
+        .perform(get("/api/v1/users/me").header("Authorization", "Bearer " + accessToken))
+        .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.role").value("FARMER"));
 
     mockMvc.perform(get("/api/v1/users/me")).andExpect(status().isUnauthorized());
@@ -227,16 +250,40 @@ class AuthFlowIntegrationTest {
   }
 
   @Test
-  void cannotSelfRegisterAsAdmin() throws Exception {
+  void cannotSelfAssignAdminRole() throws Exception {
+    String email = uniqueEmail();
+    registerAndActivate(email, "password123");
+
     mockMvc
         .perform(
-            post("/api/v1/auth/register")
+            post("/api/v1/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(
-                    """
-                    {"fullName":"Sneaky Admin","email":"%s","password":"password123","role":"ADMIN"}
-                    """
-                        .formatted(uniqueEmail())))
+                .content("""
+                    {"email":"%s","password":"password123"}
+                    """.formatted(email)))
+        .andExpect(status().isOk());
+    String code = mailSender().latestCodeFor(email);
+    MvcResult verifyResult =
+        mockMvc
+            .perform(
+                post("/api/v1/auth/otp/verify")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"email":"%s","code":"%s","purpose":"LOGIN"}
+                        """.formatted(email, code)))
+            .andExpect(status().isOk())
+            .andReturn();
+    String accessToken =
+        objectMapper.readTree(verifyResult.getResponse().getContentAsString()).at("/data/tokens/accessToken").asText();
+
+    mockMvc
+        .perform(
+            patch("/api/v1/users/me/role")
+                .header("Authorization", "Bearer " + accessToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"role":"ADMIN"}
+                    """))
         .andExpect(status().isBadRequest());
   }
 
@@ -247,7 +294,7 @@ class AuthFlowIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                    {"fullName":"Test Farmer","email":"%s","password":"%s","role":"FARMER"}
+                    {"fullName":"Test Farmer","email":"%s","password":"%s"}
                     """
                         .formatted(email, password)))
         .andExpect(status().isOk());

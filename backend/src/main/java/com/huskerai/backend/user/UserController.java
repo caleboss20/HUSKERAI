@@ -1,17 +1,26 @@
 package com.huskerai.backend.user;
 
 import com.huskerai.backend.auth.AuthenticatedUser;
+import com.huskerai.backend.auth.dto.AuthTokensResponse;
 import com.huskerai.backend.common.ApiResponse;
+import com.huskerai.backend.user.dto.UpdateEndBuyerCategoryRequest;
 import com.huskerai.backend.user.dto.UpdateProfileRequest;
+import com.huskerai.backend.user.dto.UpdateUserProfileRequest;
+import com.huskerai.backend.user.dto.UpdateUserRoleRequest;
+import com.huskerai.backend.user.dto.UserProfileResponse;
 import com.huskerai.backend.user.dto.UserSummaryResponse;
 import jakarta.validation.Valid;
-import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+import lombok.RequiredArgsConstructor;
 
 @RestController
 @RequestMapping("/api/v1/users")
@@ -19,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class UserController {
 
   private final UserService userService;
+  private final UserProfileService userProfileService;
 
   @GetMapping("/me")
   public ApiResponse<UserSummaryResponse> me(@AuthenticationPrincipal AuthenticatedUser principal) {
@@ -30,5 +40,63 @@ public class UserController {
       @AuthenticationPrincipal AuthenticatedUser principal,
       @Valid @RequestBody UpdateProfileRequest request) {
     return ApiResponse.ok(userService.updateProfile(principal.id(), request));
+  }
+
+  /**
+   * WhoAreYouScreen (and ProfileScreen's role-edit sheet). Returns a fresh token pair, not just the
+   * updated user - see {@link UserProfileService#updateRole}.
+   */
+  @PatchMapping("/me/role")
+  public ApiResponse<AuthTokensResponse> updateRole(
+      @AuthenticationPrincipal AuthenticatedUser principal,
+      @Valid @RequestBody UpdateUserRoleRequest request) {
+    return ApiResponse.ok(userProfileService.updateRole(principal.id(), request.role()));
+  }
+
+  /** EndBuyerCategoryScreen (and ProfileScreen's buyer-type-edit sheet). */
+  @PatchMapping("/me/end-buyer-category")
+  public ApiResponse<UserSummaryResponse> updateEndBuyerCategory(
+      @AuthenticationPrincipal AuthenticatedUser principal,
+      @Valid @RequestBody UpdateEndBuyerCategoryRequest request) {
+    return ApiResponse.ok(
+        userProfileService.updateEndBuyerCategory(principal.id(), request.category()));
+  }
+
+  @GetMapping("/me/profile")
+  public ApiResponse<UserProfileResponse> getMyProfile(
+      @AuthenticationPrincipal AuthenticatedUser principal) {
+    return ApiResponse.ok(userProfileService.getProfile(principal.id()));
+  }
+
+  /** CompleteProfileScreen (create or edit) - multipart since the Ghana Card photo is optional here. */
+  @PutMapping(value = "/me/profile", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ApiResponse<UserProfileResponse> updateMyProfile(
+      @AuthenticationPrincipal AuthenticatedUser principal,
+      @RequestParam(required = false) String phone,
+      @RequestParam(required = false) String whatsapp,
+      @RequestParam(required = false) String region,
+      @RequestParam(required = false) String town,
+      @RequestParam(required = false) String address,
+      @RequestParam(required = false) String businessName,
+      @RequestParam(required = false) String ghanaCardNumber,
+      @RequestParam(required = false) ProductFocus productFocus,
+      @RequestParam(required = false) Integer weeklyVolumeBags,
+      @RequestParam(required = false) Integer monthlyDemandBags,
+      @RequestParam(required = false) Boolean showContactOnMarket,
+      @RequestParam(value = "ghanaCardImage", required = false) MultipartFile ghanaCardImage) {
+    var request =
+        new UpdateUserProfileRequest(
+            phone,
+            whatsapp,
+            region,
+            town,
+            address,
+            businessName,
+            ghanaCardNumber,
+            productFocus,
+            weeklyVolumeBags,
+            monthlyDemandBags,
+            showContactOnMarket);
+    return ApiResponse.ok(userProfileService.updateProfile(principal.id(), request, ghanaCardImage));
   }
 }

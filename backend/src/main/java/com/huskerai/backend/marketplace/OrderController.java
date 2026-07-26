@@ -11,7 +11,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,8 +24,8 @@ public class OrderController {
 
   private final OrderService orderService;
 
+  /** Which roles may order against which listing direction/kind is enforced in {@link OrderService}. */
   @PostMapping("/api/v1/listings/{listingId}/orders")
-  @PreAuthorize("hasAnyRole('AGGREGATOR','MANUFACTURER')")
   public ApiResponse<OrderResponse> create(
       @AuthenticationPrincipal AuthenticatedUser principal,
       @PathVariable UUID listingId,

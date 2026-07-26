@@ -142,7 +142,7 @@ class AdminFlowIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                    {"fullName":"Non Admin","email":"%s","password":"password123","role":"FARMER"}
+                    {"fullName":"Non Admin","email":"%s","password":"password123"}
                     """
                         .formatted(email)))
         .andExpect(status().isOk());

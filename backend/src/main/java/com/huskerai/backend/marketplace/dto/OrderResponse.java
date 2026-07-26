@@ -1,5 +1,6 @@
 package com.huskerai.backend.marketplace.dto;
 
+import com.huskerai.backend.common.Units;
 import com.huskerai.backend.marketplace.Order;
 import com.huskerai.backend.marketplace.OrderStatus;
 import java.math.BigDecimal;
@@ -14,8 +15,8 @@ public record OrderResponse(
     String buyerName,
     UUID sellerId,
     String sellerName,
-    BigDecimal quantityKg,
-    BigDecimal agreedPricePerKg,
+    Integer quantityBags,
+    BigDecimal agreedPricePerBagGhs,
     BigDecimal totalPrice,
     OrderStatus status,
     String message,
@@ -25,6 +26,10 @@ public record OrderResponse(
   public static OrderResponse from(Order order, UUID viewerId) {
     BigDecimal totalPrice =
         order.getQuantityKg().multiply(order.getAgreedPricePerKg()).setScale(2, RoundingMode.HALF_UP);
+    Integer quantityBags =
+        order.getQuantityKg().divide(Units.KG_PER_BAG, 0, RoundingMode.HALF_UP).intValue();
+    BigDecimal agreedPricePerBagGhs =
+        order.getAgreedPricePerKg().multiply(Units.KG_PER_BAG).setScale(2, RoundingMode.HALF_UP);
     String viewerRole = order.getBuyer().getId().equals(viewerId) ? "BUYER" : "SELLER";
     return new OrderResponse(
         order.getId(),
@@ -33,8 +38,8 @@ public record OrderResponse(
         order.getBuyer().getFullName(),
         order.getSeller().getId(),
         order.getSeller().getFullName(),
-        order.getQuantityKg(),
-        order.getAgreedPricePerKg(),
+        quantityBags,
+        agreedPricePerBagGhs,
         totalPrice,
         order.getStatus(),
         order.getMessage(),

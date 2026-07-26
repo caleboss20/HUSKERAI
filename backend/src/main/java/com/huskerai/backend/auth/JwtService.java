@@ -35,11 +35,17 @@ public class JwtService {
 
   public String generateAccessToken(User user) {
     Instant now = Instant.now();
-    return Jwts.builder()
-        .issuer(properties.issuer())
-        .subject(user.getId().toString())
-        .claim(CLAIM_EMAIL, user.getEmail())
-        .claim(CLAIM_ROLE, user.getRole().name())
+    // role is null until WhoAreYouScreen completes - the claim is simply omitted in that case,
+    // and the auth filter/AuthenticatedUser treat "no role claim" as "authenticated, no role yet".
+    var builder =
+        Jwts.builder()
+            .issuer(properties.issuer())
+            .subject(user.getId().toString())
+            .claim(CLAIM_EMAIL, user.getEmail());
+    if (user.getRole() != null) {
+      builder.claim(CLAIM_ROLE, user.getRole().name());
+    }
+    return builder
         .issuedAt(Date.from(now))
         .expiration(Date.from(now.plus(properties.accessTokenTtlMinutes(), ChronoUnit.MINUTES)))
         .signWith(key)
@@ -72,7 +78,8 @@ public class JwtService {
     Claims claims = parseClaims(token);
     UUID userId = UUID.fromString(claims.getSubject());
     String email = claims.get(CLAIM_EMAIL, String.class);
-    UserRole role = UserRole.valueOf(claims.get(CLAIM_ROLE, String.class));
+    String roleClaim = claims.get(CLAIM_ROLE, String.class);
+    UserRole role = roleClaim != null ? UserRole.valueOf(roleClaim) : null;
     return new AuthenticatedUser(userId, email, role);
   }
 

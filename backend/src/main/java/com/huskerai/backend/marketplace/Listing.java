@@ -18,10 +18,15 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * A farmer's sellable graded husk batch. {@code quantityKg}, {@code grade}, and
- * {@code estimatedValue} are snapshotted from the source {@link Scan} at creation time -
- * deliberately not live-recomputed, so an active listing (and any order against it) doesn't
- * silently drift if the farmer later edits the scan's weight or reference market prices change.
+ * A tradeable position in the marketplace, unified across all three trade shapes the app actually
+ * needs: a farmer selling a graded raw-husk batch ({@code SELLING+RAW_HUSK}, sourced from a real
+ * {@link Scan} - {@code quantityKg}/{@code grade}/{@code estimatedValue} snapshotted from it at
+ * creation so an active listing doesn't drift if the scan is edited later), a manufacturer's
+ * standing offer to buy raw husk at a given grade/rate ({@code BUYING+RAW_HUSK}, no scan, no fixed
+ * quantity - it's open-ended), and a manufacturer selling a finished product ({@code
+ * SELLING+PROCESSED}, no scan/grade, quantity is manually declared). {@link #scan}, {@link #grade},
+ * {@link #quantityKg}, and {@link #estimatedValue} are therefore all optional at the entity level;
+ * {@link ListingService#create} enforces which combination is required for each direction/kind pair.
  */
 @Entity
 @Table(name = "listings")
@@ -31,24 +36,38 @@ import lombok.Setter;
 public class Listing extends BaseEntity {
 
   @ManyToOne(fetch = FetchType.LAZY, optional = false)
-  @JoinColumn(name = "farmer_id", nullable = false)
-  private User farmer;
+  @JoinColumn(name = "owner_id", nullable = false)
+  private User owner;
 
-  @ManyToOne(fetch = FetchType.LAZY, optional = false)
-  @JoinColumn(name = "scan_id", nullable = false)
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "scan_id")
   private Scan scan;
 
   @Enumerated(EnumType.STRING)
-  @Column(nullable = false, length = 5)
+  @Column(length = 5)
   private HuskGrade grade;
 
-  @Column(name = "quantity_kg", nullable = false)
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false, length = 10)
+  private ListingDirection direction;
+
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false, length = 10)
+  private ListingKind kind;
+
+  /** Only meaningful for {@code kind=PROCESSED} (e.g. "Poultry feed", "Biochar"). */
+  @Column(name = "product_type")
+  private String productType;
+
+  /** Total available quantity - null for {@code direction=BUYING} (an open-ended standing offer). */
+  @Column(name = "quantity_kg")
   private BigDecimal quantityKg;
 
   @Column(name = "price_per_kg", nullable = false)
   private BigDecimal pricePerKg;
 
-  @Column(name = "estimated_value", nullable = false)
+  /** Only set when derived from a real scan's AI value estimate ({@code SELLING+RAW_HUSK}). */
+  @Column(name = "estimated_value")
   private BigDecimal estimatedValue;
 
   private String region;

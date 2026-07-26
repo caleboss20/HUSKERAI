@@ -1,6 +1,7 @@
 package com.huskerai.backend.valorization;
 
 import com.huskerai.backend.common.HuskGrade;
+import com.huskerai.backend.common.Units;
 import com.huskerai.backend.valorization.dto.ValueEstimateResponse;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -38,17 +39,27 @@ public class ValueEstimationService {
   private final MarketPriceRepository marketPriceRepository;
 
   public ValueEstimateResponse estimate(HuskGrade grade, BigDecimal freshWeightKg) {
-    BigDecimal driedWeightKg = freshWeightKg.multiply(DRYING_YIELD_RATE).setScale(2, RoundingMode.HALF_UP);
+    BigDecimal driedWeightKg = driedWeightKg(freshWeightKg);
     BigDecimal referencePricePerKg = averageReferencePrice();
     BigDecimal gradeMultiplier = GRADE_VALUE_MULTIPLIER.get(grade);
-    BigDecimal estimatedValue =
-        driedWeightKg
-            .multiply(referencePricePerKg)
-            .multiply(gradeMultiplier)
-            .setScale(2, RoundingMode.HALF_UP);
+    BigDecimal pricePerKg = referencePricePerKg.multiply(gradeMultiplier).setScale(4, RoundingMode.HALF_UP);
+    BigDecimal estimatedValue = driedWeightKg.multiply(pricePerKg).setScale(2, RoundingMode.HALF_UP);
+    BigDecimal pricePerBagGhs = pricePerKg.multiply(Units.KG_PER_BAG).setScale(2, RoundingMode.HALF_UP);
+    Integer suggestedBags = driedWeightKg.divide(Units.KG_PER_BAG, 0, RoundingMode.HALF_UP).intValue();
 
     return new ValueEstimateResponse(
-        freshWeightKg, driedWeightKg, referencePricePerKg, gradeMultiplier, estimatedValue, CURRENCY);
+        freshWeightKg,
+        driedWeightKg,
+        suggestedBags,
+        referencePricePerKg,
+        pricePerBagGhs,
+        gradeMultiplier,
+        estimatedValue,
+        CURRENCY);
+  }
+
+  public BigDecimal driedWeightKg(BigDecimal freshWeightKg) {
+    return freshWeightKg.multiply(DRYING_YIELD_RATE).setScale(2, RoundingMode.HALF_UP);
   }
 
   private BigDecimal averageReferencePrice() {

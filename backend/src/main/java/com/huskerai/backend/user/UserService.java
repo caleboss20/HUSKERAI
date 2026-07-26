@@ -13,9 +13,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class UserService {
 
   private final UserRepository userRepository;
+  private final UserProfileRepository userProfileRepository;
 
+  @Transactional(readOnly = true)
   public UserSummaryResponse getProfile(UUID userId) {
-    return UserSummaryResponse.from(requireUser(userId));
+    User user = requireUser(userId);
+    UserProfile profile = userProfileRepository.findByUser_Id(userId).orElse(null);
+    return UserSummaryResponse.from(user, profile);
   }
 
   @Transactional
@@ -24,10 +28,9 @@ public class UserService {
     if (request.fullName() != null && !request.fullName().isBlank()) {
       user.setFullName(request.fullName().trim());
     }
-    if (request.region() != null) {
-      user.setRegion(request.region().isBlank() ? null : request.region().trim());
-    }
-    return UserSummaryResponse.from(userRepository.save(user));
+    user = userRepository.save(user);
+    UserProfile profile = userProfileRepository.findByUser_Id(userId).orElse(null);
+    return UserSummaryResponse.from(user, profile);
   }
 
   private User requireUser(UUID userId) {

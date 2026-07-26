@@ -40,8 +40,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     if (header != null && header.startsWith(BEARER_PREFIX)) {
       try {
         AuthenticatedUser principal = jwtService.parseAccessToken(header.substring(BEARER_PREFIX.length()));
+        // role is null until WhoAreYouScreen completes - authenticated with no role-based
+        // authority yet, which correctly denies any hasRole(...)-gated endpoint until then.
         List<SimpleGrantedAuthority> authorities =
-            List.of(new SimpleGrantedAuthority("ROLE_" + principal.role().name()));
+            principal.role() != null
+                ? List.of(new SimpleGrantedAuthority("ROLE_" + principal.role().name()))
+                : List.of();
         Authentication authentication =
             new UsernamePasswordAuthenticationToken(principal, null, authorities);
         ((UsernamePasswordAuthenticationToken) authentication)

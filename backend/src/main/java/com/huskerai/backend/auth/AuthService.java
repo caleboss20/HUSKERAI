@@ -16,8 +16,9 @@ import com.huskerai.backend.common.exception.ConflictException;
 import com.huskerai.backend.common.exception.ForbiddenException;
 import com.huskerai.backend.common.exception.UnauthorizedException;
 import com.huskerai.backend.user.User;
+import com.huskerai.backend.user.UserProfile;
+import com.huskerai.backend.user.UserProfileRepository;
 import com.huskerai.backend.user.UserRepository;
-import com.huskerai.backend.user.UserRole;
 import com.huskerai.backend.user.UserStatus;
 import com.huskerai.backend.user.dto.UserSummaryResponse;
 import java.time.Duration;
@@ -34,6 +35,7 @@ public class AuthService {
   private static final Duration RESET_TOKEN_TTL = Duration.ofMinutes(15);
 
   private final UserRepository userRepository;
+  private final UserProfileRepository userProfileRepository;
   private final PasswordEncoder passwordEncoder;
   private final OtpService otpService;
   private final JwtService jwtService;
@@ -41,10 +43,6 @@ public class AuthService {
 
   @Transactional
   public OtpChallengeResponse register(RegisterRequest request) {
-    if (request.role() == UserRole.ADMIN) {
-      throw new BadRequestException("Cannot self-register as admin");
-    }
-
     String email = normalizeEmail(request.email());
     User user = userRepository.findByEmail(email).orElse(null);
     if (user != null && user.getStatus() != UserStatus.PENDING_VERIFICATION) {
@@ -57,8 +55,7 @@ public class AuthService {
     }
     user.setFullName(request.fullName().trim());
     user.setPasswordHash(passwordEncoder.encode(request.password()));
-    user.setRole(request.role());
-    user.setRegion(request.region() == null ? null : request.region().trim());
+    // role stays null - collected later via PATCH /users/me/role (WhoAreYouScreen)
     user.setStatus(UserStatus.PENDING_VERIFICATION);
     user.setEmailVerified(false);
     user = userRepository.save(user);
@@ -156,12 +153,13 @@ public class AuthService {
   private AuthTokensResponse issueTokens(User user) {
     String accessToken = jwtService.generateAccessToken(user);
     String refreshToken = refreshTokenService.issue(user);
+    UserProfile profile = userProfileRepository.findByUser_Id(user.getId()).orElse(null);
     return new AuthTokensResponse(
         accessToken,
         refreshToken,
         "Bearer",
         jwtService.getAccessTokenTtlSeconds(),
-        UserSummaryResponse.from(user));
+        UserSummaryResponse.from(user, profile));
   }
 
   private User requireUserByEmail(String email, String errorMessage) {
