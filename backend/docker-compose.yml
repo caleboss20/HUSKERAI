@@ -58,6 +58,17 @@ services:
     depends_on:
       - postgres
 
+  model-service:
+    build: ../model-service
+    volumes:
+      # Live-mounted, not baked into the image - drop/swap .tflite files without a rebuild.
+      - ../model-service/app/models:/models
+    environment:
+      GRADING_MODEL_PATH: /models/husker_grading_model.tflite
+      COUNTING_MODEL_PATH: /models/husker_counting_model.tflite
+    ports:
+      - "8000:8000"
+
   backend:
     build: .
     environment:
@@ -72,6 +83,9 @@ services:
       JWT_SECRET: change-this-development-only-secret-key-must-be-at-least-256-bits-long
       ADMIN_SEED_EMAIL: admin@huskerai.app
       ADMIN_SEED_PASSWORD: ChangeMe123!
+      # http by default - both trained models are in place (model-service/app/models/*.tflite).
+      # Override to INFERENCE_MODE=mock for local dev/demo runs without the model files.
+      INFERENCE_MODE: ${INFERENCE_MODE:-http}
     ports:
       - "8080:8080"
     depends_on:
@@ -79,6 +93,8 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
+      model-service:
+        condition: service_started
 
 volumes:
   postgres_data:

@@ -1,16 +1,25 @@
-# Husker AI — Grading Model
+# Husker AI — Models
 
-Training pipeline for the cocoa pod husk grading model (Grade A/B/C classifier, EfficientNet-B0
-transfer learning). See the project chat log / competition writeup for the full methodology and
-the known data limitation this addresses.
+Training pipelines for both of Husker AI's models: husk **grading** (EfficientNet-B0 classifier,
+Grade A/B/C) and pod **counting** (YOLOv8 detector). See the project chat log / competition
+writeup for the full methodology and the known data limitations each addresses.
 
 ## Contents
 
-- `notebooks/husker_grading_model.ipynb` — the training notebook (Colab-ready: upload, GPU
-  runtime, run top to bottom). Produces `husker_grading_model.tflite` on export.
+- `notebooks/husker_grading_model.ipynb` — grading model training notebook (Colab-ready: upload,
+  GPU runtime, run top to bottom). Produces `husker_grading_model.tflite` on export.
+- `notebooks/husker_counting_model.ipynb` — counting model training notebook (Colab-ready, same
+  pattern). Trains a single-class YOLOv8n pod detector on the Kaggle Cocoa Pod Maturity Stages
+  dataset's real per-pod bounding boxes (all six maturity classes remapped to one `cocoa_pod`
+  class, since counting doesn't care about maturity stage). Produces `husker_counting_model.tflite`.
 - `select_kaggle_proxy_images.py` — one-shot script that crops "ripe"/"overripe" pod images out
   of the Kaggle Cocoa Pod Maturity Stages dataset as Grade A/B proxy data (no real opened-husk
   images exist for those two grades yet - see chat log for why and the honest framing around it).
+  Uses the same downloaded dataset as the counting notebook above.
+
+Both `.tflite` files are embedded directly in the Spring Boot backend at runtime (see
+`backend/src/main/java/com/huskerai/backend/scan/TfLiteInferenceClient.java`) - not committed here
+(binary build artifacts, not source); see that class's javadoc for where they're expected to live.
 
 ## Data (not committed - set this up locally before training)
 

@@ -2,15 +2,18 @@ package com.huskerai.backend.scan;
 
 import com.huskerai.backend.common.HuskGrade;
 import java.security.SecureRandom;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
 /**
  * Stand-in for the real YOLOv8 (husk counting) + EfficientNet-B0 (grading) pipeline. Returns
  * plausible, grade-correlated values so the rest of the system (feed recommendations, value
- * estimation, the mobile app) can be built and demoed against a realistic contract before the
- * model exists.
+ * estimation, the mobile app) can be built and demoed without the model-service running - the
+ * default, so a fresh checkout / test run needs no extra setup. Set {@code app.inference.mode} to
+ * {@code http} (see {@link HttpInferenceClient}) to use the real trained models instead.
  */
 @Service
+@ConditionalOnProperty(name = "app.inference.mode", havingValue = "mock", matchIfMissing = true)
 public class MockInferenceClient implements InferenceClient {
 
   private static final String MODEL_VERSION = "mock-v0.1";

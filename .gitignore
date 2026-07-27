@@ -52,5 +52,10 @@ yarn-error.*
 model/data/
 model/*.zip
 model/__pycache__/
+
+# Trained model artifacts (binary build outputs, not source) - see model-service/README.md for
+# where to put them locally.
+model-service/app/models/*.tflite
+**/__pycache__/
 **/__pycache__/
 *.pyc
