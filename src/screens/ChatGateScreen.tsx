@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -13,15 +14,16 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { moderateScale, scale, verticalScale } from 'react-native-size-matters';
 import { HuskerBotAvatar } from '../components/HuskerBotAvatar';
-import { WebSpeechHost } from '../components/WebSpeechHost';
 import { useApp } from '../context/AppContext';
-import { useVoiceDictation } from '../hooks/useVoiceDictation';
+import { useKhayaVoiceTurn } from '../hooks/useKhayaVoiceTurn';
 import type { AppTheme } from '../theme/colors';
 import { useTheme } from '../theme/useTheme';
 import type { RootStackParamList } from '../navigation/types';
+import type { VoiceTurnResult } from '../api/voice';
 
 /**
  * One-screen voice gate — no scroll. Everything visible at once for farmers.
+ * Speaks Twi (Khaya ASR) and plays spoken feedback.
  */
 export function ChatGateScreen() {
   const navigation =
@@ -35,7 +37,7 @@ export function ChatGateScreen() {
   const { theme } = useTheme();
   const styles = useMemo(() => makeStyles(theme), [theme]);
   const [transcript, setTranscript] = useState('');
-  const [webSpeechActive, setWebSpeechActive] = useState(false);
+  const [replyLocal, setReplyLocal] = useState('');
   const [toast, setToast] = useState<string | null>(null);
   const toastOpacity = useRef(new Animated.Value(0)).current;
   const micPulse = useRef(new Animated.Value(1)).current;
@@ -62,15 +64,27 @@ export function ChatGateScreen() {
     [toastOpacity],
   );
 
+  const onTurnComplete = useCallback((result: VoiceTurnResult) => {
+    setTranscript(result.transcript);
+    setReplyLocal(result.replyTextLocal || result.replyText);
+  }, []);
+
   const {
     isListening,
+    isProcessing,
+    isPlaying,
+    languages,
+    selectedLanguage,
+    setSelectedLanguage,
+    lastResult,
     toggle: toggleVoice,
     stop: stopVoice,
-    setPartialFromWeb,
-  } = useVoiceDictation({
-    onTranscript: (text) => setTranscript(text),
+  } = useKhayaVoiceTurn({
+    language: 'tw',
+    onTranscript: setTranscript,
+    onTurnComplete,
     onError: (message) => showToast(message),
-    onNeedWebSpeech: setWebSpeechActive,
+    autoPlayReply: true,
   });
 
   useEffect(() => {
@@ -106,24 +120,39 @@ export function ChatGateScreen() {
 
   const openChatWithVoice = () => {
     const text = transcript.trim();
-    if (isListening) stopVoice();
+    if (isListening || isProcessing) void stopVoice();
     if (!text) {
       showToast('Tap the big mic and speak first');
       return;
     }
-    enterChat(text);
+    enterChat({
+      userText: text,
+      assistantText:
+        lastResult?.replyTextLocal ||
+        lastResult?.replyText ||
+        replyLocal ||
+        null,
+    });
   };
 
   const openChatToType = () => {
-    if (isListening) stopVoice();
+    if (isListening || isProcessing) void stopVoice();
     enterChat(transcript.trim() || null);
   };
 
   const handleBack = () => {
-    if (isListening) stopVoice();
+    if (isListening || isProcessing) void stopVoice();
     leaveChat();
     navigation.navigate('Main');
   };
+
+  const micLabel = isProcessing
+    ? 'Thinking…'
+    : isPlaying
+      ? 'Speaking reply…'
+      : isListening
+        ? 'Listening… tap to stop'
+        : 'Tap to speak (Twi)';
 
   return (
     <View style={styles.root}>
@@ -160,13 +189,42 @@ export function ChatGateScreen() {
 
           <Text style={styles.title}>Bisa Me Wo Cocoa hono ns3m nyinaa</Text>
           <Text style={styles.subtitle}>
-            Tap the mic. Speak simply. We write your words for you.
+            Speak Twi into the mic. HuskerAI listens and answers out loud.
           </Text>
         </View>
 
         <View style={styles.midBlock}>
+          {languages.length > 1 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.langRow}
+            >
+              {languages.slice(0, 8).map((lang) => {
+                const active = lang.code === selectedLanguage;
+                return (
+                  <Pressable
+                    key={lang.code}
+                    onPress={() => setSelectedLanguage(lang.code)}
+                    style={[styles.langChip, active && styles.langChipActive]}
+                  >
+                    <Text
+                      style={[
+                        styles.langChipText,
+                        active && styles.langChipTextActive,
+                      ]}
+                    >
+                      {lang.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          ) : null}
+
           <Pressable
             onPress={() => void toggleVoice()}
+            disabled={isProcessing}
             accessibilityRole="button"
             accessibilityLabel={
               isListening ? 'Stop listening' : 'Speak your question'
@@ -181,20 +239,27 @@ export function ChatGateScreen() {
                   borderRadius: moderateScale(micSize / 2),
                 },
                 isListening && styles.micBtnActive,
+                isProcessing && styles.micBtnBusy,
                 { transform: [{ scale: micPulse }] },
               ]}
             >
               <Ionicons
-                name={isListening ? 'stop' : 'mic'}
+                name={
+                  isProcessing
+                    ? 'hourglass'
+                    : isListening
+                      ? 'stop'
+                      : isPlaying
+                        ? 'volume-high'
+                        : 'mic'
+                }
                 size={moderateScale(compact ? 34 : 38)}
                 color="#FFFFFF"
               />
             </Animated.View>
           </Pressable>
 
-          <Text style={styles.micLabel}>
-            {isListening ? 'Listening… tap to stop' : 'Tap to speak'}
-          </Text>
+          <Text style={styles.micLabel}>{micLabel}</Text>
 
           {transcript ? (
             <View style={styles.transcriptBox}>
@@ -202,10 +267,20 @@ export function ChatGateScreen() {
               <Text style={styles.transcriptText} numberOfLines={3}>
                 {transcript}
               </Text>
+              {replyLocal ? (
+                <>
+                  <Text style={[styles.transcriptLabel, styles.replyLabel]}>
+                    HuskerAI
+                  </Text>
+                  <Text style={styles.transcriptText} numberOfLines={4}>
+                    {replyLocal}
+                  </Text>
+                </>
+              ) : null}
             </View>
           ) : (
             <Text style={styles.hint}>
-              Try: “How do I dry Grade B husks?”
+              Try speaking in Twi about drying husks or Grade B feed.
             </Text>
           )}
         </View>
@@ -219,7 +294,7 @@ export function ChatGateScreen() {
             onPress={openChatWithVoice}
             disabled={!transcript.trim()}
           >
-            <Text style={styles.primaryBtnText}>Send to HuskerAI</Text>
+            <Text style={styles.primaryBtnText}>Open full chat</Text>
           </Pressable>
 
           <Pressable style={styles.secondaryBtn} onPress={openChatToType}>
@@ -227,15 +302,6 @@ export function ChatGateScreen() {
           </Pressable>
         </View>
       </Animated.View>
-
-      <WebSpeechHost
-        active={webSpeechActive}
-        onTranscript={(text) => setPartialFromWeb(text, false)}
-        onError={(message) => {
-          showToast(message);
-          stopVoice();
-        }}
-      />
 
       {toast ? (
         <Animated.View style={[styles.toast, { opacity: toastOpacity }]}>
@@ -311,6 +377,31 @@ function makeStyles(theme: AppTheme) {
       alignItems: 'center',
       paddingVertical: verticalScale(4),
     },
+    langRow: {
+      gap: scale(8),
+      paddingBottom: verticalScale(10),
+      paddingHorizontal: scale(4),
+    },
+    langChip: {
+      paddingHorizontal: scale(12),
+      paddingVertical: verticalScale(6),
+      borderRadius: moderateScale(16),
+      backgroundColor: 'rgba(255,255,255,0.12)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.16)',
+    },
+    langChipActive: {
+      backgroundColor: theme.cta,
+      borderColor: theme.cta,
+    },
+    langChipText: {
+      color: 'rgba(255,255,255,0.85)',
+      fontSize: moderateScale(12),
+      fontWeight: '600',
+    },
+    langChipTextActive: {
+      color: theme.ctaText,
+    },
     micBtn: {
       backgroundColor: theme.mode === 'dark' ? '#1A1A1A' : '#3d5c14',
       alignItems: 'center',
@@ -321,6 +412,9 @@ function makeStyles(theme: AppTheme) {
     micBtnActive: {
       backgroundColor: theme.danger,
       borderColor: 'rgba(255,255,255,0.35)',
+    },
+    micBtnBusy: {
+      opacity: 0.85,
     },
     micLabel: {
       color: 'rgba(255,255,255,0.72)',
@@ -348,6 +442,9 @@ function makeStyles(theme: AppTheme) {
       fontSize: moderateScale(11),
       fontWeight: '700',
       marginBottom: verticalScale(4),
+    },
+    replyLabel: {
+      marginTop: verticalScale(8),
     },
     transcriptText: {
       color: '#FFFFFF',

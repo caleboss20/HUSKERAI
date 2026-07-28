@@ -24,6 +24,7 @@ import { hydrateOrders, hydrateUserListings } from '../data/marketplace';
 import {
   clearPendingGateSeed,
   setPendingGateSeed,
+  type ChatGateSeed,
 } from '../utils/chatSeed';
 
 const AVATAR_KEY = '@husker/avatarUri';
@@ -52,7 +53,7 @@ type AppContextValue = AppState & {
   goToForgotPassword: () => void;
   goToVerifyCode: (purpose?: VerifyPurpose) => void;
   goToChat: () => void;
-  enterChat: (seedMessage?: string | null) => void;
+  enterChat: (seedMessage?: string | ChatGateSeed | null) => void;
   leaveChat: () => void;
   consumeChatSeed: () => string | null;
   completeWhoAreYou: (role: Exclude<UserRole, null>) => void;
@@ -331,10 +332,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const enterChat = useCallback((seedMessage?: string | null) => {
-    const seed = seedMessage?.trim() ? seedMessage.trim() : null;
-    setPendingGateSeed(seed);
-    setChatSeedMessage(seed);
+  const enterChat = useCallback((seedMessage?: string | ChatGateSeed | null) => {
+    setPendingGateSeed(seedMessage ?? null);
+    const label =
+      typeof seedMessage === 'string'
+        ? seedMessage.trim() || null
+        : seedMessage?.userText?.trim() || null;
+    setChatSeedMessage(label);
     setCurrentScreen('chat');
   }, []);
 

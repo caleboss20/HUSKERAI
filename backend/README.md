@@ -182,11 +182,52 @@ Uses the default `application.yml` values, which already point at `localhost:543
 deliberately not 5432 - see the comment in `docker-compose.yml`) / `localhost:9000` (MinIO) with
 the same credentials Compose provisions.
 
+## Khaya voice assistant (Twi / Ghanaian languages)
+
+The farmer chat mic records audio and posts it to the backend. The backend proxies **Khaya AI**
+(GhanaNLP) for ASR → translate → assistant reply → translate back → TTS. The API key stays on
+the server only.
+
+```bash
+# PowerShell
+$env:KHAYA_API_KEY="your-subscription-key-from-translation.ghananlp.org"
+.\mvnw.cmd spring-boot:run
+```
+
+```bash
+# bash
+export KHAYA_API_KEY=your-subscription-key-from-translation.ghananlp.org
+./mvnw spring-boot:run
+```
+
+| Endpoint | Auth | Notes |
+|---|---|---|
+| `GET /api/v1/voice/languages` | public (demo) | Proxies `GET /asr/v3/languages` |
+| `POST /api/v1/voice/turn` | public (demo) | multipart `audio` + optional `language` (default `tw`) |
+
+Response includes `transcript`, `englishText`, `replyText`, `replyTextLocal`, and
+`replyAudioBase64` for playback.
+
+### Expo app → backend
+
+Set the API base URL before starting Expo (required on a physical phone — use your PC's LAN IP):
+
+```bash
+# PowerShell
+$env:EXPO_PUBLIC_API_URL="http://192.168.x.x:8080"
+npx expo start --lan
+```
+
+Default if unset: `http://127.0.0.1:8080` (simulator / same machine only).
+
+Get a free-trial key at https://translation.ghananlp.org (header: `Ocp-Apim-Subscription-Key`).
+
 ## Configuration
 
 All runtime config lives in `application.yml` with environment-variable overrides (see the file
-for the full list: `DB_URL`, `JWT_SECRET`, `STORAGE_*`, `MAIL_*`, `INFERENCE_MODE`, ...). Nothing
-is hardcoded that would need a code change to run against different infra.
+for the full list: `DB_URL`, `JWT_SECRET`, `STORAGE_*`, `MAIL_*`, `INFERENCE_MODE`,
+`KHAYA_API_KEY`, `KHAYA_BASE_URL`, ...). Nothing is hardcoded that would need a code change to
+run against different infra.
 
 Notable default: `MAIL_DEV_LOG_OTP=true` — until a real SMTP provider is configured, OTP codes
 are logged rather than emailed, so the auth flow is fully testable without external mail infra.

@@ -16,8 +16,22 @@ public class CorsConfig {
   public CorsConfigurationSource corsConfigurationSource(
       @Value("${app.cors.allowed-origins}") String allowedOriginsCsv) {
     CorsConfiguration configuration = new CorsConfiguration();
-    configuration.setAllowedOrigins(
-        Arrays.stream(allowedOriginsCsv.split(",")).map(String::trim).toList());
+    List<String> configured =
+        Arrays.stream(allowedOriginsCsv.split(","))
+            .map(String::trim)
+            .filter(s -> !s.isEmpty())
+            .toList();
+
+    for (String origin : configured) {
+      configuration.addAllowedOriginPattern(origin);
+    }
+    // Expo Go / Metro on LAN during local demos
+    configuration.addAllowedOriginPattern("http://localhost:*");
+    configuration.addAllowedOriginPattern("http://127.0.0.1:*");
+    configuration.addAllowedOriginPattern("http://192.168.*.*:*");
+    configuration.addAllowedOriginPattern("http://10.*.*.*:*");
+    configuration.addAllowedOriginPattern("exp://*");
+
     configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
     configuration.setAllowedHeaders(List.of("*"));
     configuration.setAllowCredentials(true);

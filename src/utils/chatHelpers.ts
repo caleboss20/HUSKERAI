@@ -1,3 +1,5 @@
+import { createAssistantReply as buildHuskReply } from './huskAssistantKnowledge';
+
 export type ChatRole = 'assistant' | 'user';
 
 export type MessageFeedback = 'up' | 'down' | null;
@@ -25,10 +27,11 @@ export const QUICK_PROMPTS = [
   { id: 'grade', label: 'Check Grade', icon: 'ribbon-outline' as const },
   { id: 'biochar', label: 'Make Biochar', icon: 'leaf-outline' as const },
   { id: 'feed', label: 'Animal Feed', icon: 'nutrition-outline' as const },
+  { id: 'sell', label: 'Sell Husks', icon: 'storefront-outline' as const },
 ];
 
 export const WELCOME_TEXT =
-  "Hello, I'm HuskerAI Assistant 👋 How can I help you with your cocoa husks today?";
+  'Akwaaba. I am HuskerAI, your cocoa pod husk helper. Ask how to sell husks to a company, dry and grade them, or what buyers use husks for.';
 
 export function createThread(): ChatThread {
   const id = `t-${Date.now()}`;
@@ -50,7 +53,10 @@ export function createThread(): ChatThread {
 }
 
 /** Start a chat that already includes the farmer's voice/text question + AI reply */
-export function createThreadFromSeed(seed: string): ChatThread {
+export function createThreadFromSeed(
+  seed: string,
+  assistantOverride?: string | null,
+): ChatThread {
   const base = createThread();
   const askedAt = new Date().toISOString();
   const userMsg: ChatMessage = {
@@ -59,10 +65,12 @@ export function createThreadFromSeed(seed: string): ChatThread {
     text: seed.trim(),
     createdAt: askedAt,
   };
+  const replyText =
+    assistantOverride?.trim() || createAssistantReply(seed.trim());
   const reply: ChatMessage = {
     id: `a-seed-${Date.now()}`,
     role: 'assistant',
-    text: createAssistantReply(seed.trim()),
+    text: replyText,
     createdAt: new Date().toISOString(),
     feedback: null,
   };
@@ -80,28 +88,7 @@ export function threadHasUserChat(thread: ChatThread): boolean {
 }
 
 export function createAssistantReply(userText: string, hasImage?: boolean): string {
-  const q = userText.toLowerCase();
-
-  if (hasImage) {
-    return 'I can see your cocoa husk photo. Based on color and fiber, this looks close to Grade B (about 82%). Best uses: animal feed and compost. Want a full scan breakdown?';
-  }
-  if (q.includes('scan') || q.includes('grade') || q.includes('check')) {
-    return 'To grade husks, tap the camera and photograph a pile in good light. I will estimate Grade A–C and suggest biochar, feed, or compost uses.';
-  }
-  if (q.includes('biochar') || q.includes('charcoal')) {
-    return 'Grade A husks with lower moisture are best for biochar. Dry them well, then burn slowly in a controlled way for cleaner charcoal.';
-  }
-  if (q.includes('feed') || q.includes('animal')) {
-    return 'Grade B husks can support animal feed mixes after proper drying and grinding. Do not use moldy or very wet piles.';
-  }
-  if (q.includes('compost') || q.includes('sell') || q.includes('money')) {
-    return 'Grade C husks are still valuable for compost. Grade A/B can sell better as biochar or feed material. Tell me your grade and I will guide you.';
-  }
-  if (q.includes('hello') || q.includes('hi')) {
-    return 'Hello 👋 I am HuskerAI. Ask me about husk grades, scan a pile, or learn what your husks can become.';
-  }
-
-  return 'I can help with husk scanning, Grade A–C tips, and ideas like biochar, feed, or compost. Send a photo or ask a question in simple words.';
+  return buildHuskReply(userText, hasImage);
 }
 
 export function threadTitleFromMessage(text: string): string {
