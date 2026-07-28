@@ -97,6 +97,14 @@ app:
   inference:
     mode: ${INFERENCE_MODE:mock}
 
+  khaya:
+    # Subscription key from https://translation.ghananlp.org — never commit a real key.
+    api-key: ${KHAYA_API_KEY:}
+    base-url: ${KHAYA_BASE_URL:https://translation-api.ghananlp.org}
+    timeout-seconds: ${KHAYA_TIMEOUT_SEC:60}
+    default-asr-language: ${KHAYA_DEFAULT_LANG:tw}
+    default-tts-speaker: ${KHAYA_TTS_SPEAKER:female}
+
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:8081,http://localhost:19006}
 

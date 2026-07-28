@@ -23,9 +23,8 @@ import * as ImagePicker from 'expo-image-picker';
 import { StatusBar } from 'expo-status-bar';
 import { moderateScale, scale, verticalScale } from 'react-native-size-matters';
 import { HuskerBotAvatar } from '../components/HuskerBotAvatar';
-import { WebSpeechHost } from '../components/WebSpeechHost';
 import { useApp } from '../context/AppContext';
-import { useVoiceDictation } from '../hooks/useVoiceDictation';
+import { useKhayaVoiceTurn } from '../hooks/useKhayaVoiceTurn';
 import type { AppTheme } from '../theme/colors';
 import { useTheme } from '../theme/useTheme';
 import {
@@ -39,7 +38,8 @@ import {
   threadHasUserChat,
   threadTitleFromMessage,
 } from '../utils/chatHelpers';
-import { getPendingGateSeed } from '../utils/chatSeed';
+import { clearPendingGateSeed, getPendingGateSeed } from '../utils/chatSeed';
+import type { VoiceTurnResult } from '../api/voice';
 
 const { width: SCREEN_W } = Dimensions.get('window');
 const SIDEBAR_W = Math.min(SCREEN_W * 0.86, scale(340));
@@ -68,7 +68,9 @@ export function ChatScreen() {
 
   const initialThread = useMemo(() => {
     const seed = getPendingGateSeed();
-    return seed ? createThreadFromSeed(seed) : createThread();
+    clearPendingGateSeed();
+    if (!seed) return createThread();
+    return createThreadFromSeed(seed.userText, seed.assistantText);
   }, []);
   const [threads, setThreads] = useState<ChatThread[]>([initialThread]);
   const [activeThreadId, setActiveThreadId] = useState(initialThread.id);
@@ -79,7 +81,6 @@ export function ChatScreen() {
   const [messageQuery, setMessageQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [webSpeechActive, setWebSpeechActive] = useState(false);
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const toastOpacity = useRef(new Animated.Value(0)).current;
   const micPulse = useRef(new Animated.Value(1)).current;
@@ -102,20 +103,57 @@ export function ChatScreen() {
     ]).start(() => setToast(null));
   }, [toastOpacity]);
 
-  const onVoiceTranscript = useCallback((text: string) => {
-    setDraft(text);
-  }, []);
+  const appendVoiceTurn = useCallback(
+    (result: VoiceTurnResult) => {
+      const userText = result.transcript.trim();
+      if (!userText) return;
+
+      const userMsg: ChatMessage = {
+        id: `u-${Date.now()}`,
+        role: 'user',
+        text: userText,
+        createdAt: new Date().toISOString(),
+      };
+      const reply: ChatMessage = {
+        id: `a-${Date.now()}`,
+        role: 'assistant',
+        text: result.replyTextLocal || result.replyText,
+        createdAt: new Date().toISOString(),
+        feedback: null,
+      };
+
+      setThreads((prev) =>
+        prev.map((thread) => {
+          if (thread.id !== activeThreadId) return thread;
+          return {
+            ...thread,
+            title:
+              thread.title === 'New chat'
+                ? threadTitleFromMessage(userMsg.text)
+                : thread.title,
+            messages: [...thread.messages, userMsg, reply],
+            snippet: reply.text,
+            updatedAt: new Date().toISOString(),
+          };
+        }),
+      );
+    },
+    [activeThreadId],
+  );
 
   const {
     isListening,
+    isProcessing,
     toggle: toggleVoice,
     stop: stopVoice,
-    setPartialFromWeb,
-  } = useVoiceDictation({
-    onTranscript: onVoiceTranscript,
+  } = useKhayaVoiceTurn({
+    language: 'tw',
+    onTurnComplete: appendVoiceTurn,
     onError: (message) => showToast(message),
-    onNeedWebSpeech: setWebSpeechActive,
+    autoPlayReply: true,
   });
+
+  const voiceBusy = isListening || isProcessing;
 
   const activeThread = useMemo(
     () => threads.find((t) => t.id === activeThreadId) ?? threads[0],
@@ -191,7 +229,7 @@ export function ChatScreen() {
     const trimmed = text.trim();
     if (!trimmed && !imageUri) return;
 
-    if (isListening) stopVoice();
+    if (voiceBusy) void stopVoice();
 
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
@@ -264,6 +302,10 @@ export function ChatScreen() {
   const onQuickPrompt = (id: string, label: string) => {
     if (id === 'scan') {
       void pickImage(true);
+      return;
+    }
+    if (id === 'sell') {
+      sendMessage('How do I get a company to buy my cocoa pod husks?');
       return;
     }
     sendMessage(label);
@@ -562,7 +604,7 @@ export function ChatScreen() {
             </View>
           ) : null}
 
-          {isListening ? (
+          {voiceBusy ? (
             <View style={styles.listeningBanner}>
               <Animated.View
                 style={[
@@ -571,17 +613,19 @@ export function ChatScreen() {
                 ]}
               />
               <Text style={styles.listeningText}>
-                {draft.trim()
-                  ? 'Listening… tap mic when done'
-                  : 'Speak now… words will appear here'}
+                {isProcessing
+                  ? 'Understanding your Twi…'
+                  : 'Listening… tap mic when done'}
               </Text>
               <Pressable onPress={() => void toggleVoice()} hitSlop={8}>
-                <Text style={styles.listeningStop}>Stop</Text>
+                <Text style={styles.listeningStop}>
+                  {isProcessing ? 'Wait' : 'Stop'}
+                </Text>
               </Pressable>
             </View>
           ) : null}
 
-          <View style={[styles.inputBar, isListening && styles.inputBarListening]}>
+          <View style={[styles.inputBar, voiceBusy && styles.inputBarListening]}>
             <Pressable
               style={styles.sideIcon}
               onPress={() => void pickImage(false)}
@@ -602,8 +646,10 @@ export function ChatScreen() {
               style={styles.input}
               placeholder={
                 isListening
-                  ? 'Listening…'
-                  : 'Ask about husks or grades...'
+                  ? 'Listening in Twi…'
+                  : isProcessing
+                    ? 'Thinking…'
+                    : 'Ask about husks or speak Twi…'
               }
               placeholderTextColor={theme.textMuted}
               value={draft}
@@ -614,8 +660,9 @@ export function ChatScreen() {
             <Pressable
               style={styles.sideIcon}
               onPress={() => void toggleVoice()}
+              disabled={isProcessing}
               accessibilityLabel={
-                isListening ? 'Stop voice input' : 'Speak your question'
+                isListening ? 'Stop voice input' : 'Speak your question in Twi'
               }
             >
               <Animated.View
@@ -624,7 +671,13 @@ export function ChatScreen() {
                 }
               >
                 <Ionicons
-                  name={isListening ? 'stop-circle' : 'mic-outline'}
+                  name={
+                    isProcessing
+                      ? 'hourglass-outline'
+                      : isListening
+                        ? 'stop-circle'
+                        : 'mic-outline'
+                  }
                   size={22}
                   color={isListening ? theme.danger : theme.text}
                 />
@@ -634,10 +687,10 @@ export function ChatScreen() {
             <Pressable
               style={[
                 styles.sendBtn,
-                isListening && styles.sendBtnListening,
+                voiceBusy && styles.sendBtnListening,
               ]}
               onPress={() => {
-                if (isListening) stopVoice();
+                if (voiceBusy) void stopVoice();
                 sendMessage(draft, pendingImage);
               }}
               accessibilityLabel="Send message"
@@ -647,15 +700,6 @@ export function ChatScreen() {
           </View>
         </View>
       </KeyboardAvoidingView>
-
-      <WebSpeechHost
-        active={webSpeechActive}
-        onTranscript={(text) => setPartialFromWeb(text, false)}
-        onError={(message) => {
-          showToast(message);
-          stopVoice();
-        }}
-      />
 
       {/* Right history sidebar */}
       <Modal
