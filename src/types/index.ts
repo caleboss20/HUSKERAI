@@ -32,7 +32,7 @@ export type EndBuyerCategory =
   | 'other_buyer'
   | null;
 
-export type VerifyPurpose = 'login' | 'register' | 'reset';
+export type VerifyPurpose = 'register' | 'reset';
 
 export type ManufacturerFocus = 'animal_feed' | 'biochar' | 'both' | null;
 
@@ -50,6 +50,10 @@ export type ScanResult = {
   estimatedWeightKg: number | null;
   /** AI suggested bag/sac count from that weight */
   estimatedBags: number | null;
+  /** Real backend-computed price per bag (ValueEstimationService) - null until the scan has
+   * round-tripped through the API. This is the number CreateListingScreen should default to,
+   * not the client-side placeholder in aiPriceEstimate.ts. */
+  pricePerBagGhs: number | null;
 };
 
 /** One completed farmer scan kept in history */

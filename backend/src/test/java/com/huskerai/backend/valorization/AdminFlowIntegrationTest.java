@@ -103,33 +103,20 @@ class AdminFlowIntegrationTest {
 
   private String loginAsSeededAdmin() throws Exception {
     String email = "admin@huskerai.app";
-    mockMvc
-        .perform(
-            post("/api/v1/auth/login")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                    {"email":"%s","password":"ChangeMe123!"}
-                    """.formatted(email)))
-        .andExpect(status().isOk());
-
-    String code = mailSender().latestCodeFor(email);
-
-    MvcResult verifyResult =
+    MvcResult loginResult =
         mockMvc
             .perform(
-                post("/api/v1/auth/otp/verify")
+                post("/api/v1/auth/login")
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content(
-                        """
-                        {"email":"%s","code":"%s","purpose":"LOGIN"}
-                        """
-                            .formatted(email, code)))
+                    .content("""
+                        {"email":"%s","password":"ChangeMe123!"}
+                        """.formatted(email)))
             .andExpect(status().isOk())
             .andReturn();
 
     return objectMapper
-        .readTree(verifyResult.getResponse().getContentAsString())
-        .at("/data/tokens/accessToken")
+        .readTree(loginResult.getResponse().getContentAsString())
+        .at("/data/accessToken")
         .asText();
   }
 

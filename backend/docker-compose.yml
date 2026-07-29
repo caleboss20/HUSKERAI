@@ -86,6 +86,17 @@ services:
       # http by default - both trained models are in place (model-service/app/models/*.tflite).
       # Override to INFERENCE_MODE=mock for local dev/demo runs without the model files.
       INFERENCE_MODE: ${INFERENCE_MODE:-http}
+      # OTP email - defaults to dev-log mode (code printed to these container logs, no real send)
+      # unless MAIL_USERNAME/MAIL_PASSWORD are set in the host shell before `docker compose up`.
+      # See backend/README.md (or ask Claude) for the free Gmail App Password setup.
+      MAIL_HOST: ${MAIL_HOST:-smtp.gmail.com}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:-true}
+      MAIL_SMTP_STARTTLS: ${MAIL_SMTP_STARTTLS:-true}
+      MAIL_FROM: ${MAIL_FROM:-no-reply@huskerai.app}
+      MAIL_DEV_LOG_OTP: ${MAIL_DEV_LOG_OTP:-true}
     ports:
       - "8080:8080"
     depends_on:

@@ -29,6 +29,7 @@ export type RootStackParamList = {
   MyOrders: undefined;
   CreateListing: { listingId?: string; fromScan?: boolean } | undefined;
   MyGrades: undefined;
+  Tips: undefined;
   Notifications: undefined;
   ScanMatches: undefined;
   ChatGate: undefined;

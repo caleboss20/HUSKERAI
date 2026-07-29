@@ -1,5 +1,6 @@
 package com.huskerai.backend.valorization;
 
+import com.huskerai.backend.common.GradeCount;
 import com.huskerai.backend.common.HuskGrade;
 import com.huskerai.backend.common.Units;
 import com.huskerai.backend.valorization.dto.ValueEstimateResponse;
@@ -38,10 +39,16 @@ public class ValueEstimationService {
 
   private final MarketPriceRepository marketPriceRepository;
 
-  public ValueEstimateResponse estimate(HuskGrade grade, BigDecimal freshWeightKg) {
+  /**
+   * A mixed pile's true worth is a blend of what's actually in it, not the value of whatever
+   * grade happens to be the majority - the multiplier is a husk-count-weighted average across
+   * {@code gradeBreakdown}, which collapses to exactly {@link #GRADE_VALUE_MULTIPLIER}'s single
+   * lookup when the breakdown is just one grade (an ordinary single-husk scan).
+   */
+  public ValueEstimateResponse estimate(List<GradeCount> gradeBreakdown, BigDecimal freshWeightKg) {
     BigDecimal driedWeightKg = driedWeightKg(freshWeightKg);
     BigDecimal referencePricePerKg = averageReferencePrice();
-    BigDecimal gradeMultiplier = GRADE_VALUE_MULTIPLIER.get(grade);
+    BigDecimal gradeMultiplier = blendedMultiplier(gradeBreakdown);
     BigDecimal pricePerKg = referencePricePerKg.multiply(gradeMultiplier).setScale(4, RoundingMode.HALF_UP);
     BigDecimal estimatedValue = driedWeightKg.multiply(pricePerKg).setScale(2, RoundingMode.HALF_UP);
     BigDecimal pricePerBagGhs = pricePerKg.multiply(Units.KG_PER_BAG).setScale(2, RoundingMode.HALF_UP);
@@ -60,6 +67,20 @@ public class ValueEstimationService {
 
   public BigDecimal driedWeightKg(BigDecimal freshWeightKg) {
     return freshWeightKg.multiply(DRYING_YIELD_RATE).setScale(2, RoundingMode.HALF_UP);
+  }
+
+  private BigDecimal blendedMultiplier(List<GradeCount> gradeBreakdown) {
+    int total = gradeBreakdown.stream().mapToInt(GradeCount::count).sum();
+    if (total <= 0) {
+      throw new IllegalArgumentException("Grade breakdown must have at least one husk counted");
+    }
+    BigDecimal totalBd = BigDecimal.valueOf(total);
+    BigDecimal weightedSum = BigDecimal.ZERO;
+    for (GradeCount entry : gradeBreakdown) {
+      BigDecimal weight = BigDecimal.valueOf(entry.count()).divide(totalBd, 10, RoundingMode.HALF_UP);
+      weightedSum = weightedSum.add(GRADE_VALUE_MULTIPLIER.get(entry.grade()).multiply(weight));
+    }
+    return weightedSum.setScale(4, RoundingMode.HALF_UP);
   }
 
   private BigDecimal averageReferencePrice() {

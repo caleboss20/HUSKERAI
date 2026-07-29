@@ -71,10 +71,10 @@ class OtpServiceTest {
     OtpCode recent = new OtpCode();
     recent.setCreatedAt(Instant.now());
     when(otpCodeRepository.findTopByUser_IdAndPurposeOrderByCreatedAtDesc(
-            user.getId(), OtpPurpose.LOGIN))
+            user.getId(), OtpPurpose.RESET))
         .thenReturn(Optional.of(recent));
 
-    assertThatThrownBy(() -> otpService.issue(user, OtpPurpose.LOGIN))
+    assertThatThrownBy(() -> otpService.issue(user, OtpPurpose.RESET))
         .isInstanceOf(ConflictException.class);
 
     verify(otpMailService, never()).sendOtp(any(), any(), any());
@@ -122,10 +122,10 @@ class OtpServiceTest {
     otp.setExpiresAt(Instant.now().minusSeconds(1));
     otp.setAttempts(0);
     when(otpCodeRepository.findTopByUser_IdAndPurposeAndConsumedFalseOrderByCreatedAtDesc(
-            user.getId(), OtpPurpose.LOGIN))
+            user.getId(), OtpPurpose.RESET))
         .thenReturn(Optional.of(otp));
 
-    assertThatThrownBy(() -> otpService.verify(user, OtpPurpose.LOGIN, "1234"))
+    assertThatThrownBy(() -> otpService.verify(user, OtpPurpose.RESET, "1234"))
         .isInstanceOf(BadRequestException.class);
   }
 

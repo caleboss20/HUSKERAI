@@ -1,7 +1,10 @@
 package com.huskerai.backend.scan;
 
+import com.huskerai.backend.common.GradeCount;
 import com.huskerai.backend.common.HuskGrade;
 import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.List;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
@@ -21,7 +24,7 @@ public class MockInferenceClient implements InferenceClient {
   private final SecureRandom random = new SecureRandom();
 
   @Override
-  public InferenceResult analyze(byte[] imageBytes, String contentType) {
+  public InferenceResult analyze(List<ScanImage> images) {
     HuskGrade grade = HuskGrade.values()[random.nextInt(HuskGrade.values().length)];
 
     double confidence =
@@ -38,11 +41,14 @@ public class MockInferenceClient implements InferenceClient {
           case C -> 45 + random.nextDouble() * 30; // 45-75%
         };
 
-    int huskCount = 5 + random.nextInt(40);
+    // More photos in the batch -> a plausibly bigger pile, same as the real per-image pooling.
+    int huskCount = (5 + random.nextInt(40)) * Math.max(1, images.size());
 
     // ~0.35-0.5kg fresh weight per husk, so a photo's estimate scales with how many are in frame.
     double perHuskWeightKg = 0.35 + random.nextDouble() * 0.15;
     double estimatedFreshWeightKg = huskCount * perHuskWeightKg;
+
+    List<GradeCount> gradeBreakdown = fabricateBreakdown(grade, huskCount);
 
     return new InferenceResult(
         grade,
@@ -50,7 +56,20 @@ public class MockInferenceClient implements InferenceClient {
         huskCount,
         round2(moisturePercent),
         round2(estimatedFreshWeightKg),
-        MODEL_VERSION);
+        MODEL_VERSION,
+        gradeBreakdown);
+  }
+
+  /** A realistic-looking pile is mostly the dominant grade with a few strays of one other. */
+  private List<GradeCount> fabricateBreakdown(HuskGrade dominant, int huskCount) {
+    List<GradeCount> breakdown = new ArrayList<>();
+    int strayCount = huskCount > 5 ? random.nextInt(Math.min(4, huskCount / 3) + 1) : 0;
+    breakdown.add(new GradeCount(dominant, huskCount - strayCount));
+    if (strayCount > 0) {
+      HuskGrade strayGrade = HuskGrade.values()[(dominant.ordinal() + 1) % HuskGrade.values().length];
+      breakdown.add(new GradeCount(strayGrade, strayCount));
+    }
+    return breakdown;
   }
 
   private double round2(double value) {

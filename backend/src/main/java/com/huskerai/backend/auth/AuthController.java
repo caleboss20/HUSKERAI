@@ -36,7 +36,7 @@ public class AuthController {
 
   @PostMapping("/login")
   @SecurityRequirements
-  public ApiResponse<OtpChallengeResponse> login(@Valid @RequestBody LoginRequest request) {
+  public ApiResponse<AuthTokensResponse> login(@Valid @RequestBody LoginRequest request) {
     return ApiResponse.ok(authService.login(request));
   }
 

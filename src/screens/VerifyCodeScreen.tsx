@@ -24,7 +24,6 @@ export function VerifyCodeScreen() {
     verifyPurpose,
     verifyCode,
     resendCode,
-    goToLogin,
     goToRegister,
     goToForgotPassword,
   } = useApp();
@@ -45,12 +44,6 @@ export function VerifyCodeScreen() {
         subtitle: `Enter the code we sent to reset your password at `,
       };
     }
-    if (verifyPurpose === 'login') {
-      return {
-        title: 'Verify Code',
-        subtitle: `Please enter the code we just sent to `,
-      };
-    }
     return {
       title: 'Verify Code',
       subtitle: `Please enter the code we just sent to `,
@@ -60,8 +53,6 @@ export function VerifyCodeScreen() {
   const goBack = () => {
     if (verifyPurpose === 'reset') {
       goToForgotPassword();
-    } else if (verifyPurpose === 'login') {
-      goToLogin();
     } else {
       goToRegister();
     }

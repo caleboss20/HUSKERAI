@@ -1,12 +1,14 @@
 package com.huskerai.backend.scan;
 
+import java.util.List;
+
 /**
- * Seam between the backend and cocoa pod husk grading inference. Today the sole implementation is
- * {@link MockInferenceClient} - once the YOLOv8/EfficientNet-B0 models are trained, an
- * {@code HttpInferenceClient} calling a separate Python inference service can be added here
- * without any change to {@link ScanService} or the API contract.
+ * Seam between the backend and cocoa pod husk grading inference. {@code images} is 1-to-N photos
+ * of one scan - a single ordinary photo, or several shots of one husk pile taken to cover more
+ * ground than one frame can - every individually-detected husk across all of them is pooled into
+ * one {@link InferenceResult#gradeBreakdown()}.
  */
 public interface InferenceClient {
 
-  InferenceResult analyze(byte[] imageBytes, String contentType);
+  InferenceResult analyze(List<ScanImage> images);
 }

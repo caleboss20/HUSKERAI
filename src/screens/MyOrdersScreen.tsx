@@ -289,6 +289,9 @@ export function MyOrdersScreen({ navigation }: Props) {
                   <Text style={styles.qty}>
                     {order.quantity} bag{order.quantity === 1 ? '' : 's'}
                     {order.grade ? ` · Grade ${order.grade}` : ''}
+                    {order.estimatedFreshWeightKg != null
+                      ? ` · ~${Math.round(order.estimatedFreshWeightKg)}kg fresh`
+                      : ''}
                     {' · '}
                     Total GHS {order.totalGhs}
                   </Text>

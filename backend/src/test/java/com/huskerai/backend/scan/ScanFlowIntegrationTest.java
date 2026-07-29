@@ -12,10 +12,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.huskerai.backend.TestcontainersConfiguration;
 import com.huskerai.backend.auth.support.CapturingMailSender;
 import com.huskerai.backend.auth.support.TestMailConfig;
+import com.huskerai.backend.common.GradeCount;
 import com.huskerai.backend.common.HuskGrade;
 import com.huskerai.backend.scan.support.FixedInferenceClient;
 import com.huskerai.backend.scan.support.MinioTestContainerConfig;
 import com.huskerai.backend.scan.support.TestInferenceConfig;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,11 +56,14 @@ class ScanFlowIntegrationTest {
 
   @Test
   void gradeAScanReturnsFeedGuidanceAndValueEstimate() throws Exception {
-    fixedClient().setResult(new InferenceResult(HuskGrade.A, 0.92, 14, 18.5, 25.0, "test-fixed-v1"));
+    fixedClient()
+        .setResult(
+            new InferenceResult(
+                HuskGrade.A, 0.92, 14, 18.5, 25.0, "test-fixed-v1", List.of(new GradeCount(HuskGrade.A, 14))));
     String accessToken = registerVerifiedFarmer();
 
     MockMultipartFile image =
-        new MockMultipartFile("image", "husk.jpg", MediaType.IMAGE_JPEG_VALUE, "fake-image-bytes".getBytes());
+        new MockMultipartFile("images", "husk.jpg", MediaType.IMAGE_JPEG_VALUE, "fake-image-bytes".getBytes());
 
     MvcResult createResult =
         mockMvc
@@ -110,11 +115,14 @@ class ScanFlowIntegrationTest {
 
   @Test
   void gradeCScanHasNoFeedRecommendationsButStillGetsAHeavilyDiscountedValue() throws Exception {
-    fixedClient().setResult(new InferenceResult(HuskGrade.C, 0.61, 9, 58.0, 20.0, "test-fixed-v1"));
+    fixedClient()
+        .setResult(
+            new InferenceResult(
+                HuskGrade.C, 0.61, 9, 58.0, 20.0, "test-fixed-v1", List.of(new GradeCount(HuskGrade.C, 9))));
     String accessToken = registerVerifiedFarmer();
 
     MockMultipartFile image =
-        new MockMultipartFile("image", "husk.jpg", MediaType.IMAGE_JPEG_VALUE, "fake-image-bytes".getBytes());
+        new MockMultipartFile("images", "husk.jpg", MediaType.IMAGE_JPEG_VALUE, "fake-image-bytes".getBytes());
 
     mockMvc
         .perform(
@@ -133,11 +141,14 @@ class ScanFlowIntegrationTest {
 
   @Test
   void aUserCannotAccessAnotherUsersScan() throws Exception {
-    fixedClient().setResult(new InferenceResult(HuskGrade.A, 0.9, 10, 20.0, 15.0, "test-fixed-v1"));
+    fixedClient()
+        .setResult(
+            new InferenceResult(
+                HuskGrade.A, 0.9, 10, 20.0, 15.0, "test-fixed-v1", List.of(new GradeCount(HuskGrade.A, 10))));
     String ownerToken = registerVerifiedFarmer();
 
     MockMultipartFile image =
-        new MockMultipartFile("image", "husk.jpg", MediaType.IMAGE_JPEG_VALUE, "fake-image-bytes".getBytes());
+        new MockMultipartFile("images", "husk.jpg", MediaType.IMAGE_JPEG_VALUE, "fake-image-bytes".getBytes());
     MvcResult createResult =
         mockMvc
             .perform(multipart("/api/v1/scans").file(image).header("Authorization", "Bearer " + ownerToken))

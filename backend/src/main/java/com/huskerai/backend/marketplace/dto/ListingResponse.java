@@ -11,6 +11,7 @@ import com.huskerai.backend.user.UserRole;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 public record ListingResponse(
@@ -28,6 +29,14 @@ public record ListingResponse(
     HuskGrade grade,
     String productType,
     Integer quantityBags,
+    /** The scan's own AI weight estimate, for buyer transparency alongside the declared bag
+     * count - null unless this listing is sourced from a scan (SELLING+RAW_HUSK). */
+    BigDecimal estimatedFreshWeightKg,
+    /** When the grade was verified by a scan - null unless sourced from a scan. */
+    Instant gradeVerifiedAt,
+    /** True once {@code gradeVerifiedAt} is older than the configured staleness threshold - null
+     * (not applicable) for listings with no scan behind them. */
+    Boolean gradeStale,
     BigDecimal pricePerBagGhs,
     BigDecimal totalAskingPrice,
     BigDecimal estimatedValue,
@@ -36,7 +45,7 @@ public record ListingResponse(
 
   /** {@code ownerProfile} may be null (no profile yet) - contact fields are hidden either way
    * when {@code showContactOnMarket} is off, matching {@code ManufacturerSummaryResponse}. */
-  public static ListingResponse from(Listing listing, UserProfile ownerProfile) {
+  public static ListingResponse from(Listing listing, UserProfile ownerProfile, int gradeStaleAfterDays) {
     Integer quantityBags =
         listing.getQuantityKg() == null
             ? null
@@ -51,6 +60,15 @@ public record ListingResponse(
             ? null
             : listing.getQuantityKg().multiply(listing.getPricePerKg()).setScale(2, RoundingMode.HALF_UP);
     boolean showContact = ownerProfile == null || ownerProfile.isShowContactOnMarket();
+
+    BigDecimal estimatedFreshWeightKg =
+        listing.getScan() != null ? listing.getScan().getFreshWeightKg() : null;
+    Instant gradeVerifiedAt = listing.getScan() != null ? listing.getScan().getCreatedAt() : null;
+    Boolean gradeStale =
+        gradeVerifiedAt == null
+            ? null
+            : gradeVerifiedAt.isBefore(Instant.now().minus(gradeStaleAfterDays, ChronoUnit.DAYS));
+
     return new ListingResponse(
         listing.getId(),
         listing.getOwner().getId(),
@@ -66,6 +84,9 @@ public record ListingResponse(
         listing.getGrade(),
         listing.getProductType(),
         quantityBags,
+        estimatedFreshWeightKg,
+        gradeVerifiedAt,
+        gradeStale,
         pricePerBagGhs,
         totalAskingPrice,
         listing.getEstimatedValue(),

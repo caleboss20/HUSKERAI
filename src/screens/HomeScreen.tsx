@@ -170,13 +170,21 @@ export default function Dashboard() {
           },
         ]
       : []),
-    {
-      key: 'sell',
-      label: marketCopy.sellLabel,
-      icon: 'pricetag',
-      tint: '#FFF3D6',
-      onPress: () => navigation.navigate('Marketplace'),
-    },
+    // "Sell" starts a new listing directly for roles that can list; for a browse-only role
+    // (end_buyer) it would just be a second "Market" tile, so it's dropped instead of duplicated.
+    ...(perms.canCreateListing
+      ? [
+          {
+            key: 'sell',
+            label: marketCopy.sellLabel,
+            icon: 'pricetag' as const,
+            tint: '#FFF3D6',
+            onPress: () => {
+              if (navigationRef.isReady()) navigationRef.navigate('CreateListing');
+            },
+          },
+        ]
+      : []),
     {
       key: 'market',
       label: marketCopy.marketLabel,
@@ -207,7 +215,9 @@ export default function Dashboard() {
       label: 'Tips',
       icon: 'book',
       tint: '#F0E6D8',
-      onPress: () => goToChat(),
+      onPress: () => {
+        if (navigationRef.isReady()) navigationRef.navigate('Tips');
+      },
     },
     {
       key: 'profile',
@@ -381,7 +391,11 @@ export default function Dashboard() {
 
         <View style={styles.sectionRow}>
           <Text style={styles.sectionTitle}>Valorization tips</Text>
-          <Pressable onPress={() => goToChat()}>
+          <Pressable
+            onPress={() => {
+              if (navigationRef.isReady()) navigationRef.navigate('Tips');
+            }}
+          >
             <Text style={styles.seeAll}>See all</Text>
           </Pressable>
         </View>
@@ -395,7 +409,9 @@ export default function Dashboard() {
             <Pressable
               key={tip.id}
               style={styles.tipCard}
-              onPress={() => goToChat()}
+              onPress={() => {
+                if (navigationRef.isReady()) navigationRef.navigate('Tips');
+              }}
             >
               <Image source={tip.image} style={styles.tipImage} resizeMode="cover" />
               <Text style={styles.tipTitle} numberOfLines={2}>

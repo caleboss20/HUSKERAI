@@ -12,12 +12,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.huskerai.backend.TestcontainersConfiguration;
 import com.huskerai.backend.auth.support.CapturingMailSender;
 import com.huskerai.backend.auth.support.TestMailConfig;
+import com.huskerai.backend.common.GradeCount;
 import com.huskerai.backend.common.HuskGrade;
 import com.huskerai.backend.scan.InferenceClient;
 import com.huskerai.backend.scan.InferenceResult;
 import com.huskerai.backend.scan.support.FixedInferenceClient;
 import com.huskerai.backend.scan.support.MinioTestContainerConfig;
 import com.huskerai.backend.scan.support.TestInferenceConfig;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -63,7 +65,9 @@ class MarketplaceFlowIntegrationTest {
     // across test classes that share this exact @Import set - e.g. ScanFlowIntegrationTest sets
     // it to grade C mid-suite. Reset explicitly rather than relying on execution order.
     ((FixedInferenceClient) inferenceClient)
-        .setResult(new InferenceResult(HuskGrade.A, 0.92, 14, 18.5, 25.0, "test-fixed-v1"));
+        .setResult(
+            new InferenceResult(
+                HuskGrade.A, 0.92, 14, 18.5, 25.0, "test-fixed-v1", List.of(new GradeCount(HuskGrade.A, 14))));
   }
 
   @Test
@@ -412,7 +416,7 @@ class MarketplaceFlowIntegrationTest {
 
   private String createScan(String accessToken, String freshWeightKg) throws Exception {
     MockMultipartFile image =
-        new MockMultipartFile("image", "husk.jpg", MediaType.IMAGE_JPEG_VALUE, "fake-image-bytes".getBytes());
+        new MockMultipartFile("images", "husk.jpg", MediaType.IMAGE_JPEG_VALUE, "fake-image-bytes".getBytes());
     MvcResult result =
         mockMvc
             .perform(

@@ -19,6 +19,8 @@ public record OrderResponse(
     ListingKind listingKind,
     HuskGrade listingGrade,
     String listingProductType,
+    /** The scan's own AI weight estimate behind the listing - null unless sourced from a scan. */
+    BigDecimal listingEstimatedFreshWeightKg,
     UUID buyerId,
     String buyerName,
     String buyerPhone,
@@ -58,6 +60,7 @@ public record OrderResponse(
         listing.getKind(),
         listing.getGrade(),
         listing.getProductType(),
+        listing.getScan() != null ? listing.getScan().getFreshWeightKg() : null,
         order.getBuyer().getId(),
         order.getBuyer().getFullName(),
         buyerProfile != null ? buyerProfile.getPhone() : null,

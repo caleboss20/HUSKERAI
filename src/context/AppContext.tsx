@@ -29,6 +29,7 @@ import {
   hasStoredSession,
   onSessionExpired,
   usersApi,
+  type AuthTokensResponse,
 } from '../api';
 import {
   categoryFromApi,
@@ -96,6 +97,7 @@ const initialScanResult: ScanResult = {
   moisture: null,
   estimatedWeightKg: null,
   estimatedBags: null,
+  pricePerBagGhs: null,
 };
 
 const initialAuthDraft: AuthDraft = {
@@ -350,20 +352,60 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setAuthDraft((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  /**
+   * Shared by login (no OTP step) and register/verifyCode (OTP-gated) - both end up with a fresh
+   * token pair and need the same "where does this user land next" logic (role selection ->
+   * end-buyer category -> profile completion -> home).
+   */
+  const completeAuthentication = useCallback(async (tokens: AuthTokensResponse) => {
+    const me = tokens.user;
+    setIsAuthenticated(true);
+    setHasCompletedOnboarding(true);
+    void AsyncStorage.setItem(ONBOARDING_KEY, 'true').catch(() => undefined);
+    const role = roleFromApi(me.role);
+    const category = categoryFromApi(me.endBuyerCategory);
+    setUserRole(role);
+    setEndBuyerCategory(category);
+    setAuthDraft((prev) => ({
+      ...prev,
+      fullName: me.fullName,
+      email: me.email,
+      password: '',
+      otp: '',
+    }));
+
+    let completed = me.profileCompleted;
+    try {
+      const profile = await usersApi.getMyProfile();
+      setUserProfile(profileFromApi(profile));
+      completed = profile.completed;
+    } catch {
+      // keep the profileCompleted flag from the tokens response
+    }
+
+    if (!role) {
+      setCurrentScreen('whoAreYou');
+    } else if (role === 'end_buyer' && !category) {
+      setCurrentScreen('endBuyerCategory');
+    } else if (!completed) {
+      setCurrentScreen('completeProfile');
+    } else {
+      setCurrentScreen('home');
+    }
+  }, []);
+
   const login = useCallback(() => {
     const email = authDraft.email.trim();
     const password = authDraft.password;
     void (async () => {
       try {
-        await authApi.login(email, password);
-        setVerifyPurpose('login');
-        setAuthDraft((prev) => ({ ...prev, otp: '' }));
-        setCurrentScreen('verifyCode');
+        const tokens = await authApi.login(email, password);
+        await completeAuthentication(tokens);
       } catch (err) {
         Alert.alert('Login failed', errorMessage(err));
       }
     })();
-  }, [authDraft.email, authDraft.password]);
+  }, [authDraft.email, authDraft.password, completeAuthentication]);
 
   const register = useCallback(() => {
     const fullName = authDraft.fullName.trim();
@@ -409,45 +451,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
           return;
         }
 
-        const me = result.tokens.user;
-        setIsAuthenticated(true);
-        setHasCompletedOnboarding(true);
-        void AsyncStorage.setItem(ONBOARDING_KEY, 'true').catch(() => undefined);
-        const role = roleFromApi(me.role);
-        const category = categoryFromApi(me.endBuyerCategory);
-        setUserRole(role);
-        setEndBuyerCategory(category);
-        setAuthDraft((prev) => ({
-          ...prev,
-          fullName: me.fullName,
-          email: me.email,
-          password: '',
-          otp: '',
-        }));
-
-        let completed = me.profileCompleted;
-        try {
-          const profile = await usersApi.getMyProfile();
-          setUserProfile(profileFromApi(profile));
-          completed = profile.completed;
-        } catch {
-          // keep the profileCompleted flag from the tokens response
-        }
-
-        if (!role) {
-          setCurrentScreen('whoAreYou');
-        } else if (role === 'end_buyer' && !category) {
-          setCurrentScreen('endBuyerCategory');
-        } else if (!completed) {
-          setCurrentScreen('completeProfile');
-        } else {
-          setCurrentScreen('home');
-        }
+        await completeAuthentication(result.tokens);
       } catch (err) {
         Alert.alert('Verification failed', errorMessage(err));
       }
     })();
-  }, [authDraft.email, authDraft.otp, verifyPurpose]);
+  }, [authDraft.email, authDraft.otp, verifyPurpose, completeAuthentication]);
 
   const resendCode = useCallback(() => {
     const email = authDraft.email.trim();

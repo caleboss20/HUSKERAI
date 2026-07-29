@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -9,6 +11,7 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { moderateScale, scale, verticalScale } from 'react-native-size-matters';
@@ -19,6 +22,7 @@ import {
   getListingById,
   listingImageSource,
   markListingSold,
+  rescanListing,
 } from '../data/marketplace';
 import { getRolePermissions } from '../data/rolePermissions';
 import type { RootStackParamList } from '../navigation/types';
@@ -28,6 +32,10 @@ import { openPhone, openWhatsApp } from '../utils/contact';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ListingDetail'>;
 
+function daysAgo(iso: string): number {
+  return Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 86_400_000));
+}
+
 export function ListingDetailScreen({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
   const { theme, isDark } = useTheme();
@@ -36,6 +44,7 @@ export function ListingDetailScreen({ navigation, route }: Props) {
   const perms = getRolePermissions(userRole, endBuyerCategory);
   const [tick, setTick] = useState(0);
   const [sheet, setSheet] = useState<'manage' | null>(null);
+  const [rescanning, setRescanning] = useState(false);
 
   const listing = useMemo(
     () => getListingById(route.params.listingId),
@@ -62,6 +71,39 @@ export function ListingDetailScreen({ navigation, route }: Props) {
     (listing.kind === 'raw_husk' && perms.canBuyHusks) ||
     (listing.kind === 'processed' && perms.canBuyProcessed);
   const isMine = Boolean(listing.mine);
+
+  const handleRescan = async () => {
+    if (rescanning) return;
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Permission needed', 'Allow photo library access to rescan your husks.');
+      return;
+    }
+    const picked = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsMultipleSelection: true,
+      quality: 0.55,
+      base64: true,
+    });
+    if (picked.canceled || picked.assets.length === 0) return;
+
+    setRescanning(true);
+    try {
+      const uris = picked.assets.map((asset) =>
+        asset.base64 != null ? `data:image/jpeg;base64,${asset.base64}` : asset.uri,
+      );
+      await rescanListing(listing.id, uris);
+      setTick((t) => t + 1);
+      Alert.alert('Rescanned', 'Your listing has a fresh grade verification.');
+    } catch (err) {
+      Alert.alert(
+        'Rescan failed',
+        err instanceof Error ? err.message : 'Please check your connection and try again.',
+      );
+    } finally {
+      setRescanning(false);
+    }
+  };
 
   const messageSeller = () => {
     if (listing.sellerId.startsWith('m')) {
@@ -121,6 +163,11 @@ export function ListingDetailScreen({ navigation, route }: Props) {
               : ''}
             {listing.verified ? ' · Verified' : ''}
           </Text>
+          {listing.estimatedFreshWeightKg != null ? (
+            <Text style={styles.weightMeta}>
+              ~{Math.round(listing.estimatedFreshWeightKg)} kg fresh (AI estimate from scan)
+            </Text>
+          ) : null}
 
           <View style={styles.priceRow}>
             <Text style={styles.price}>GHS {listing.priceGhs}</Text>
@@ -129,6 +176,42 @@ export function ListingDetailScreen({ navigation, route }: Props) {
               <Text style={styles.aiTag}>AI estimate</Text>
             ) : null}
           </View>
+
+          {listing.gradeVerifiedAt ? (
+            <View style={[styles.verifyPill, listing.gradeStale && styles.verifyPillStale]}>
+              <Ionicons
+                name={listing.gradeStale ? 'alert-circle-outline' : 'checkmark-circle-outline'}
+                size={14}
+                color={listing.gradeStale ? theme.danger : theme.textMuted}
+              />
+              <Text style={[styles.verifyText, listing.gradeStale && styles.verifyTextStale]}>
+                {listing.gradeStale
+                  ? `Grade verified ${daysAgo(listing.gradeVerifiedAt)} days ago — needs a rescan before it can be ordered`
+                  : `Grade verified ${daysAgo(listing.gradeVerifiedAt)} day${daysAgo(listing.gradeVerifiedAt) === 1 ? '' : 's'} ago`}
+              </Text>
+            </View>
+          ) : null}
+
+          {isMine && listing.gradeStale ? (
+            <View style={styles.rescanBanner}>
+              <Ionicons name="scan-outline" size={18} color={theme.danger} />
+              <Text style={styles.rescanBannerText}>
+                This listing's grade verification has expired. Rescan to keep it orderable.
+              </Text>
+              <Pressable
+                style={styles.rescanBtn}
+                onPress={handleRescan}
+                disabled={rescanning}
+                accessibilityLabel="Rescan husks"
+              >
+                {rescanning ? (
+                  <ActivityIndicator size="small" color={theme.ctaText} />
+                ) : (
+                  <Text style={styles.rescanBtnText}>Rescan</Text>
+                )}
+              </Pressable>
+            </View>
+          ) : null}
 
           <View style={styles.infoCard}>
             <InfoRow
@@ -190,7 +273,11 @@ export function ListingDetailScreen({ navigation, route }: Props) {
             </View>
           ) : null}
 
-          {!sold && canBuy ? (
+          {!sold && canBuy && listing.gradeStale ? (
+            <View style={[styles.primaryBtn, styles.primaryBtnDisabled]}>
+              <Text style={styles.primaryTextDisabled}>Awaiting rescan — not orderable</Text>
+            </View>
+          ) : !sold && canBuy ? (
             <Pressable
               style={styles.primaryBtn}
               onPress={() =>
@@ -344,6 +431,63 @@ function makeStyles(theme: AppTheme) {
       fontSize: moderateScale(11),
       fontWeight: '800',
     },
+    weightMeta: {
+      marginTop: verticalScale(2),
+      color: theme.textMuted,
+      fontSize: moderateScale(12),
+    },
+    verifyPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: scale(6),
+      alignSelf: 'flex-start',
+      marginTop: verticalScale(10),
+      paddingHorizontal: scale(10),
+      paddingVertical: verticalScale(5),
+      borderRadius: moderateScale(999),
+      backgroundColor: theme.bgMuted,
+    },
+    verifyPillStale: {
+      backgroundColor: theme.mode === 'dark' ? '#2A1210' : '#FDECEA',
+    },
+    verifyText: {
+      color: theme.textMuted,
+      fontSize: moderateScale(12),
+      fontWeight: '600',
+    },
+    verifyTextStale: {
+      color: theme.danger,
+    },
+    rescanBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: scale(10),
+      marginTop: verticalScale(12),
+      padding: scale(12),
+      borderRadius: moderateScale(14),
+      borderWidth: 1,
+      borderColor: theme.danger,
+      backgroundColor: theme.mode === 'dark' ? '#2A1210' : '#FDECEA',
+    },
+    rescanBannerText: {
+      flex: 1,
+      color: theme.text,
+      fontSize: moderateScale(12),
+      lineHeight: moderateScale(16),
+    },
+    rescanBtn: {
+      backgroundColor: theme.danger,
+      borderRadius: moderateScale(10),
+      paddingHorizontal: scale(14),
+      paddingVertical: verticalScale(8),
+      minWidth: scale(64),
+      alignItems: 'center',
+    },
+    rescanBtnText: {
+      color: '#fff',
+      fontWeight: '800',
+      fontSize: moderateScale(12),
+    },
     infoCard: {
       marginTop: verticalScale(16),
       backgroundColor: theme.bgElevated,
@@ -398,6 +542,14 @@ function makeStyles(theme: AppTheme) {
       color: theme.ctaText,
       fontWeight: '800',
       fontSize: moderateScale(15),
+    },
+    primaryBtnDisabled: {
+      backgroundColor: theme.bgMuted,
+    },
+    primaryTextDisabled: {
+      color: theme.textMuted,
+      fontWeight: '800',
+      fontSize: moderateScale(14),
     },
     manageBtn: {
       marginTop: verticalScale(10),

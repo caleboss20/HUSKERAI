@@ -13,6 +13,8 @@ import java.util.UUID;
 public record ScanResponse(
     UUID id,
     String imageUrl,
+    /** Dominant grade of {@code gradeBreakdown} (most individually-classified husks, ties broken
+     * toward the lower grade) - a single-husk scan's breakdown is just one 100% entry. */
     HuskGrade grade,
     List<HuskUseCase> useCases,
     Double confidence,
@@ -21,11 +23,16 @@ public record ScanResponse(
     String modelVersion,
     BigDecimal freshWeightKg,
     Instant createdAt,
+    List<GradeBreakdownEntry> gradeBreakdown,
     FeedGuidance feedGuidance,
     ValueEstimateResponse valueEstimate) {
 
   public static ScanResponse from(
-      Scan scan, String imageUrl, FeedGuidance feedGuidance, ValueEstimateResponse valueEstimate) {
+      Scan scan,
+      String imageUrl,
+      List<GradeBreakdownEntry> gradeBreakdown,
+      FeedGuidance feedGuidance,
+      ValueEstimateResponse valueEstimate) {
     return new ScanResponse(
         scan.getId(),
         imageUrl,
@@ -37,6 +44,7 @@ public record ScanResponse(
         scan.getModelVersion(),
         scan.getFreshWeightKg(),
         scan.getCreatedAt(),
+        gradeBreakdown,
         feedGuidance,
         valueEstimate);
   }

@@ -152,7 +152,7 @@ class AuthFlowIntegrationTest {
   }
 
   @Test
-  void loginRequiresOtpAndRejectsWrongPassword() throws Exception {
+  void loginRejectsWrongPasswordAndIssuesTokensDirectlyOnSuccess() throws Exception {
     String email = uniqueEmail();
     registerAndActivate(email, "password123");
 
@@ -165,6 +165,7 @@ class AuthFlowIntegrationTest {
                     """.formatted(email)))
         .andExpect(status().isUnauthorized());
 
+    // No OTP step - login issues tokens directly, unlike register/reset.
     mockMvc
         .perform(
             post("/api/v1/auth/login")
@@ -173,19 +174,8 @@ class AuthFlowIntegrationTest {
                     {"email":"%s","password":"password123"}
                     """.formatted(email)))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.data.purpose").value("LOGIN"));
-
-    String loginCode = mailSender().latestCodeFor(email);
-
-    mockMvc
-        .perform(
-            post("/api/v1/auth/otp/verify")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                    {"email":"%s","code":"%s","purpose":"LOGIN"}
-                    """.formatted(email, loginCode)))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.data.tokens.accessToken").isNotEmpty());
+        .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
+        .andExpect(jsonPath("$.data.refreshToken").isNotEmpty());
   }
 
   @Test
@@ -246,7 +236,7 @@ class AuthFlowIntegrationTest {
                     {"email":"%s","password":"new-password1"}
                     """.formatted(email)))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.data.purpose").value("LOGIN"));
+        .andExpect(jsonPath("$.data.accessToken").isNotEmpty());
   }
 
   @Test
@@ -254,27 +244,18 @@ class AuthFlowIntegrationTest {
     String email = uniqueEmail();
     registerAndActivate(email, "password123");
 
-    mockMvc
-        .perform(
-            post("/api/v1/auth/login")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""
-                    {"email":"%s","password":"password123"}
-                    """.formatted(email)))
-        .andExpect(status().isOk());
-    String code = mailSender().latestCodeFor(email);
-    MvcResult verifyResult =
+    MvcResult loginResult =
         mockMvc
             .perform(
-                post("/api/v1/auth/otp/verify")
+                post("/api/v1/auth/login")
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("""
-                        {"email":"%s","code":"%s","purpose":"LOGIN"}
-                        """.formatted(email, code)))
+                        {"email":"%s","password":"password123"}
+                        """.formatted(email)))
             .andExpect(status().isOk())
             .andReturn();
     String accessToken =
-        objectMapper.readTree(verifyResult.getResponse().getContentAsString()).at("/data/tokens/accessToken").asText();
+        objectMapper.readTree(loginResult.getResponse().getContentAsString()).at("/data/accessToken").asText();
 
     mockMvc
         .perform(

@@ -1,6 +1,7 @@
 package com.huskerai.backend.marketplace;
 
 import com.huskerai.backend.auth.AuthenticatedUser;
+import com.huskerai.backend.common.GradeCount;
 import com.huskerai.backend.common.HuskGrade;
 import com.huskerai.backend.common.Units;
 import com.huskerai.backend.common.exception.BadRequestException;
@@ -11,7 +12,9 @@ import com.huskerai.backend.marketplace.dto.CreateListingRequest;
 import com.huskerai.backend.marketplace.dto.ListingResponse;
 import com.huskerai.backend.marketplace.dto.UpdateListingRequest;
 import com.huskerai.backend.scan.Scan;
+import com.huskerai.backend.scan.ScanGradeBreakdownRepository;
 import com.huskerai.backend.scan.ScanRepository;
+import com.huskerai.backend.scan.ScanService;
 import com.huskerai.backend.user.User;
 import com.huskerai.backend.user.UserProfile;
 import com.huskerai.backend.user.UserProfileRepository;
@@ -31,6 +34,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * Creation branches on {@code direction}x{@code kind}, matching the frontend's {@code
@@ -51,9 +55,12 @@ public class ListingService {
 
   private final ListingRepository listingRepository;
   private final ScanRepository scanRepository;
+  private final ScanGradeBreakdownRepository scanGradeBreakdownRepository;
+  private final ScanService scanService;
   private final UserRepository userRepository;
   private final UserProfileRepository userProfileRepository;
   private final ValueEstimationService valueEstimationService;
+  private final ListingProperties listingProperties;
 
   @Transactional
   public ListingResponse create(AuthenticatedUser principal, CreateListingRequest request) {
@@ -77,7 +84,7 @@ public class ListingService {
 
     if (request.kind() == ListingKind.RAW_HUSK) {
       if (request.direction() == ListingDirection.SELLING) {
-        populateFromScan(listing, principal.id(), request.scanId());
+        populateFromScan(listing, principal.id(), request.scanId(), request.quantityBags());
       } else {
         if (request.grade() == null) {
           throw new BadRequestException("grade is required for a raw husk buying offer");
@@ -98,10 +105,17 @@ public class ListingService {
       listing.setQuantityKg(BigDecimal.valueOf(request.quantityBags()).multiply(Units.KG_PER_BAG));
     }
 
-    return ListingResponse.from(listingRepository.save(listing), ownerProfile);
+    return ListingResponse.from(
+        listingRepository.save(listing), ownerProfile, listingProperties.gradeStaleAfterDays());
   }
 
-  private void populateFromScan(Listing listing, UUID ownerId, UUID scanId) {
+  /**
+   * {@code declaredBags} is the farmer's own count, not the counting model's - the AI estimate is
+   * only ever a default. A buyer can physically count bags before finalizing a trade, so an
+   * over/under-declaration is self-correcting the same way it would be at any real produce market;
+   * unlike grade (which needs the model's judgment), there's no reason to force the AI number here.
+   */
+  private void populateFromScan(Listing listing, UUID ownerId, UUID scanId, Integer declaredBags) {
     if (scanId == null) {
       throw new BadRequestException("scanId is required for a raw husk listing");
     }
@@ -116,13 +130,45 @@ public class ListingService {
           "Weigh your batch (set freshWeightKg on the scan) before creating a listing");
     }
 
+    List<GradeCount> gradeBreakdown =
+        scanGradeBreakdownRepository.findByScan_Id(scan.getId()).stream()
+            .map(row -> new GradeCount(row.getGrade(), row.getHuskCount()))
+            .toList();
     ValueEstimateResponse valueEstimate =
-        valueEstimationService.estimate(scan.getGrade(), scan.getFreshWeightKg());
+        valueEstimationService.estimate(gradeBreakdown, scan.getFreshWeightKg());
 
     listing.setScan(scan);
     listing.setGrade(scan.getGrade());
-    listing.setQuantityKg(valueEstimate.driedWeightKg());
+    listing.setQuantityKg(
+        declaredBags != null
+            ? BigDecimal.valueOf(declaredBags).multiply(Units.KG_PER_BAG)
+            : valueEstimate.driedWeightKg());
     listing.setEstimatedValue(valueEstimate.estimatedValue());
+  }
+
+  /**
+   * Re-verifies an existing raw-husk listing with a fresh scan once its grade verification has
+   * gone stale ({@link ListingResponse#gradeStale()}) - reuses {@link ScanService#createScan} for
+   * the actual inference/upload rather than duplicating it, then re-derives grade/quantity from
+   * the new scan exactly like creation did.
+   */
+  @Transactional
+  public ListingResponse rescan(
+      AuthenticatedUser principal, UUID id, List<MultipartFile> images, BigDecimal manualFreshWeightKg) {
+    Listing listing = requireOwnedListing(principal.id(), id);
+    if (listing.getKind() != ListingKind.RAW_HUSK || listing.getDirection() != ListingDirection.SELLING) {
+      throw new BadRequestException("Only raw-husk listings can be rescanned");
+    }
+    if (listing.getStatus() != ListingStatus.LISTED) {
+      throw new ConflictException("Only listings that are currently listed can be rescanned");
+    }
+
+    UUID freshScanId = scanService.createScan(principal.id(), images, manualFreshWeightKg).id();
+    populateFromScan(listing, principal.id(), freshScanId, null);
+
+    UserProfile profile = userProfileRepository.findByUser_Id(principal.id()).orElse(null);
+    return ListingResponse.from(
+        listingRepository.save(listing), profile, listingProperties.gradeStaleAfterDays());
   }
 
   private String defaultTitle(CreateListingRequest request) {
@@ -160,7 +206,7 @@ public class ListingService {
   public ListingResponse get(UUID id) {
     Listing listing = requireListing(id);
     UserProfile profile = userProfileRepository.findByUser_Id(listing.getOwner().getId()).orElse(null);
-    return ListingResponse.from(listing, profile);
+    return ListingResponse.from(listing, profile, listingProperties.gradeStaleAfterDays());
   }
 
   @Transactional(readOnly = true)
@@ -173,14 +219,20 @@ public class ListingService {
       Pageable pageable) {
     Page<Listing> page = listingRepository.search(region, grade, status, direction, kind, pageable);
     Map<UUID, UserProfile> profilesByOwnerId = profilesByOwnerId(page.getContent());
-    return page.map(l -> ListingResponse.from(l, profilesByOwnerId.get(l.getOwner().getId())));
+    return page.map(
+        l ->
+            ListingResponse.from(
+                l, profilesByOwnerId.get(l.getOwner().getId()), listingProperties.gradeStaleAfterDays()));
   }
 
   @Transactional(readOnly = true)
   public Page<ListingResponse> mine(UUID ownerId, Pageable pageable) {
     Page<Listing> page = listingRepository.findByOwner_IdOrderByCreatedAtDesc(ownerId, pageable);
     Map<UUID, UserProfile> profilesByOwnerId = profilesByOwnerId(page.getContent());
-    return page.map(l -> ListingResponse.from(l, profilesByOwnerId.get(l.getOwner().getId())));
+    return page.map(
+        l ->
+            ListingResponse.from(
+                l, profilesByOwnerId.get(l.getOwner().getId()), listingProperties.gradeStaleAfterDays()));
   }
 
   private Map<UUID, UserProfile> profilesByOwnerId(List<Listing> listings) {
@@ -215,7 +267,8 @@ public class ListingService {
       listing.setQuantityKg(BigDecimal.valueOf(request.quantityBags()).multiply(Units.KG_PER_BAG));
     }
     UserProfile profile = userProfileRepository.findByUser_Id(principal.id()).orElse(null);
-    return ListingResponse.from(listingRepository.save(listing), profile);
+    return ListingResponse.from(
+        listingRepository.save(listing), profile, listingProperties.gradeStaleAfterDays());
   }
 
   @Transactional
@@ -226,7 +279,8 @@ public class ListingService {
     }
     listing.setStatus(ListingStatus.CANCELLED);
     UserProfile profile = userProfileRepository.findByUser_Id(principal.id()).orElse(null);
-    return ListingResponse.from(listingRepository.save(listing), profile);
+    return ListingResponse.from(
+        listingRepository.save(listing), profile, listingProperties.gradeStaleAfterDays());
   }
 
   private Listing requireListing(UUID id) {

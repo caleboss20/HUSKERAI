@@ -93,11 +93,15 @@ async function refreshAccessToken(): Promise<string> {
       throw new ApiClientError(401, 'Session expired');
     }
     try {
-      const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken }),
-      });
+      const response = await performFetch(
+        `${API_BASE_URL}/auth/refresh`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken }),
+        },
+        DEFAULT_TIMEOUT_MS,
+      );
       const body = (await response.json()) as ApiEnvelope<AuthTokensResponse> | ApiErrorBody;
       if (!response.ok || !('data' in body)) {
         await clearTokens();
@@ -134,8 +138,25 @@ function buildUrl(path: string, query?: RequestOptions['query']): string {
   return url.toString();
 }
 
-async function performFetch(url: string, init: RequestInit): Promise<Response> {
-  return fetch(url, init);
+// Plain fetch() has no default timeout - against an unreachable host (wrong LAN IP, firewalled
+// port, backend down) it hangs until the OS-level TCP timeout, which can be a minute or more,
+// making "network error" appear to take forever. Bound every request explicitly instead.
+const DEFAULT_TIMEOUT_MS = 15_000;
+const UPLOAD_TIMEOUT_MS = 45_000;
+
+async function performFetch(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch {
+    if (controller.signal.aborted) {
+      throw new ApiClientError(0, 'The server is taking too long to respond. Check your connection and try again.');
+    }
+    throw new ApiClientError(0, 'Could not reach the server. Check your connection and try again.');
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function parseResponse<T>(response: Response): Promise<T> {
@@ -161,11 +182,15 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const doFetch = async (token: string | null) => {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (auth && token) headers.Authorization = `Bearer ${token}`;
-    return performFetch(buildUrl(path, query), {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
+    return performFetch(
+      buildUrl(path, query),
+      {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      },
+      DEFAULT_TIMEOUT_MS,
+    );
   };
 
   let response = await doFetch(accessToken);
@@ -182,7 +207,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 export async function apiUpload<T>(
   path: string,
   form: FormData,
-  options: { method?: 'POST' | 'PUT' } = {},
+  options: { method?: 'POST' | 'PUT' | 'PATCH' } = {},
 ): Promise<T> {
   await ensureHydrated();
   const method = options.method ?? 'POST';
@@ -191,7 +216,7 @@ export async function apiUpload<T>(
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
     // Content-Type intentionally omitted - fetch sets the multipart boundary itself.
-    return performFetch(buildUrl(path), { method, headers, body: form });
+    return performFetch(buildUrl(path), { method, headers, body: form }, UPLOAD_TIMEOUT_MS);
   };
 
   let response = await doFetch(accessToken);

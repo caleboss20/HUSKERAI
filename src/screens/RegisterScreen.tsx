@@ -13,7 +13,6 @@ import { StatusBar } from 'expo-status-bar';
 import { moderateScale, scale, verticalScale } from 'react-native-size-matters';
 import { AuthTextField, PasswordToggle } from '../components/AuthTextField';
 import { CocoaPodIcon } from '../components/CocoaPodIcon';
-import { HuskerBotAvatar } from '../components/HuskerBotAvatar';
 import { useApp } from '../context/AppContext';
 import { authLayout } from '../theme/authLayout';
 import { colors } from '../theme/colors';
@@ -30,7 +29,6 @@ export function RegisterScreen() {
     updateAuthDraft,
     goToAuthWelcome,
     goToLogin,
-    goToChat,
     register,
   } = useApp();
   const [showPassword, setShowPassword] = useState(false);
@@ -210,16 +208,6 @@ export function RegisterScreen() {
 
             <View style={styles.footerSpacer} />
 
-            <View style={styles.botRow}>
-              <HuskerBotAvatar
-                size={56}
-                bounceHeight={16}
-                bounceDuration={1800}
-                onPress={goToChat}
-                accessibilityLabel="Open HuskerAI chat"
-              />
-            </View>
-
             <Pressable onPress={goToLogin} style={styles.footerLink}>
               <Text style={styles.footerText}>
                 Already have an account?{' '}
@@ -334,10 +322,6 @@ const styles = StyleSheet.create({
   footerSpacer: {
     flexGrow: 1,
     minHeight: verticalScale(28),
-  },
-  botRow: {
-    alignItems: 'center',
-    marginBottom: verticalScale(14),
   },
   footerLink: {
     alignItems: 'center',

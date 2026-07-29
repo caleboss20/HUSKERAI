@@ -35,7 +35,6 @@ import {
   loadListingDraft,
   saveListingDraft,
 } from '../utils/listingDraft';
-import { estimateListingPrice } from '../utils/aiPriceEstimate';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'CreateListing'>;
 
@@ -77,10 +76,14 @@ export function CreateListingScreen({ navigation, route }: Props) {
       ? existing.grade
       : 'A',
   );
+  /** A grade the farmer picked before scanning, kept only to show a mismatch note once the
+   * scanner verifies - never sent to the backend (the model always has final say on grade). */
+  const [guessedGrade, setGuessedGrade] = useState<(typeof GRADES)[number] | null>(null);
   const [imageUri, setImageUri] = useState<string | null>(
     existing?.imageUri ?? null,
   );
   const [imageError, setImageError] = useState(false);
+  const [priceTouched, setPriceTouched] = useState(existing?.priceGhs != null);
   const [submitting, setSubmitting] = useState(false);
   const [successOpen, setSuccessOpen] = useState(false);
   const [createdListingId, setCreatedListingId] = useState<string | null>(
@@ -90,25 +93,29 @@ export function CreateListingScreen({ navigation, route }: Props) {
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hydrated = useRef(false);
 
-  const aiEstimate = useMemo(() => {
-    if (!isRawHusk) return null;
-    return estimateListingPrice({
-      grade,
-      moisture: scanResult.moisture,
-      estimatedWeightKg: scanResult.estimatedWeightKg,
-      confidence: scanResult.confidence,
-    });
-  }, [
-    isRawHusk,
-    grade,
-    scanResult.moisture,
-    scanResult.estimatedWeightKg,
-    scanResult.confidence,
-  ]);
+  // A verified scan always wins over a pre-scan guess, whenever it lands - not gated to mount,
+  // since the farmer may leave this screen to scan and come back to the same instance.
+  useEffect(() => {
+    if (editing || !isRawHusk || !scanResult.id) return;
+    if (scanResult.grade === 'A' || scanResult.grade === 'B' || scanResult.grade === 'C') {
+      setGrade(scanResult.grade);
+    }
+  }, [editing, isRawHusk, scanResult.id, scanResult.grade]);
 
-  const unitPriceGhs = isRawHusk
-    ? (aiEstimate?.pricePerBagGhs ?? 0)
-    : Number(price);
+  useEffect(() => {
+    if (editing || priceTouched || !isRawHusk) return;
+    if (scanResult.pricePerBagGhs != null) {
+      setPrice(String(Math.round(scanResult.pricePerBagGhs)));
+    }
+  }, [editing, priceTouched, isRawHusk, scanResult.pricePerBagGhs]);
+
+  const gradeLocked = editing || Boolean(scanResult.id);
+  const gradeMismatchNote =
+    isRawHusk && scanResult.id && guessedGrade && scanResult.grade && guessedGrade !== scanResult.grade
+      ? `You estimated Grade ${guessedGrade} — the scanner verified Grade ${scanResult.grade}. Using the verified grade.`
+      : null;
+
+  const unitPriceGhs = Number(price) || 0;
   const totalGhs = isRawHusk ? unitPriceGhs * bags : unitPriceGhs;
 
   useEffect(() => {
@@ -116,6 +123,19 @@ export function CreateListingScreen({ navigation, route }: Props) {
     hydrated.current = true;
 
     let cancelled = false;
+
+    const applyFreshDefaultsFromScan = () => {
+      if (kind !== 'raw_husk') return;
+      if (scanResult.grade === 'A' || scanResult.grade === 'B' || scanResult.grade === 'C') {
+        setGrade(scanResult.grade);
+      }
+      if (scanResult.imageUri) {
+        setImageUri(scanResult.imageUri);
+      }
+      if (scanResult.estimatedBags && scanResult.estimatedBags > 0) {
+        setBags(scanResult.estimatedBags);
+      }
+    };
 
     (async () => {
       if (fromScan && kind === 'raw_husk') {
@@ -132,19 +152,7 @@ export function CreateListingScreen({ navigation, route }: Props) {
         if (!title.trim() && scanResult.grade) {
           setTitle(`Grade ${scanResult.grade} cocoa husks`);
         }
-        const suggested =
-          scanResult.estimatedBags && scanResult.estimatedBags > 0
-            ? scanResult.estimatedBags
-            : estimateListingPrice({
-                grade:
-                  scanResult.grade === 'B' || scanResult.grade === 'C'
-                    ? scanResult.grade
-                    : 'A',
-                moisture: scanResult.moisture,
-                estimatedWeightKg: scanResult.estimatedWeightKg,
-                confidence: scanResult.confidence,
-              }).suggestedBags;
-        setBags(suggested);
+        setBags(scanResult.estimatedBags && scanResult.estimatedBags > 0 ? scanResult.estimatedBags : 1);
         if (!cancelled) setDraftReady(true);
         return;
       }
@@ -152,29 +160,46 @@ export function CreateListingScreen({ navigation, route }: Props) {
       const draft = await loadListingDraft();
       if (cancelled) return;
 
-      if (draft && draft.kind === kind) {
-        setTitle(draft.title);
-        setProductType(draft.productType);
-        setPrice(draft.price);
-        setBags(draft.bags);
-        setGrade(draft.grade);
-        setImageUri(draft.imageUri);
-      } else if (kind === 'raw_husk') {
-        if (
-          scanResult.grade === 'A' ||
-          scanResult.grade === 'B' ||
-          scanResult.grade === 'C'
-        ) {
-          setGrade(scanResult.grade);
-        }
-        if (scanResult.imageUri) {
-          setImageUri(scanResult.imageUri);
-        }
-        if (scanResult.estimatedBags && scanResult.estimatedBags > 0) {
-          setBags(scanResult.estimatedBags);
-        }
+      // An orphaned draft for a different listing kind isn't shown or reused - clear it rather
+      // than leaving it to accumulate silently.
+      if (draft && draft.kind !== kind) {
+        void clearListingDraft();
       }
 
+      if (draft && draft.kind === kind && (draft.title.trim() || draft.imageUri)) {
+        Alert.alert(
+          'Continue your draft?',
+          'You have an unfinished listing draft. Continue where you left off, or start fresh?',
+          [
+            {
+              text: 'Discard',
+              style: 'destructive',
+              onPress: () => {
+                void clearListingDraft();
+                applyFreshDefaultsFromScan();
+                setDraftReady(true);
+              },
+            },
+            {
+              text: 'Continue',
+              onPress: () => {
+                setTitle(draft.title);
+                setProductType(draft.productType);
+                setPrice(draft.price);
+                setPriceTouched(true);
+                setBags(draft.bags);
+                setGrade(draft.grade);
+                setImageUri(draft.imageUri);
+                setDraftReady(true);
+              },
+            },
+          ],
+          { cancelable: false },
+        );
+        return;
+      }
+
+      applyFreshDefaultsFromScan();
       setDraftReady(true);
     })();
 
@@ -193,7 +218,7 @@ export function CreateListingScreen({ navigation, route }: Props) {
         kind,
         title,
         productType,
-        price: isRawHusk ? String(unitPriceGhs) : price,
+        price,
         bags,
         grade,
         imageUri,
@@ -204,19 +229,7 @@ export function CreateListingScreen({ navigation, route }: Props) {
     return () => {
       if (draftTimer.current) clearTimeout(draftTimer.current);
     };
-  }, [
-    editing,
-    draftReady,
-    kind,
-    title,
-    productType,
-    price,
-    bags,
-    grade,
-    imageUri,
-    isRawHusk,
-    unitPriceGhs,
-  ]);
+  }, [editing, draftReady, kind, title, productType, price, bags, grade, imageUri]);
 
   const sellerName = useMemo(() => {
     const name = authDraft.fullName?.trim();
@@ -232,12 +245,17 @@ export function CreateListingScreen({ navigation, route }: Props) {
     return parts.length ? parts.join(', ') : 'Ghana';
   }, [userProfile.town, userProfile.region]);
 
+  // A raw-husk listing always needs a verified scan behind it - the model determines the grade,
+  // never the farmer, even when they started by picking a guess grade above.
+  const needsScan = isRawHusk && !editing && !scanResult.id;
+
   const canSubmit =
     title.trim().length > 0 &&
     productType.trim().length > 0 &&
     Number.isFinite(unitPriceGhs) &&
     unitPriceGhs > 0 &&
     (!isRawHusk || bags >= 1) &&
+    !needsScan &&
     Boolean(imageUri);
 
   const changeBags = (delta: number) => {
@@ -322,17 +340,16 @@ export function CreateListingScreen({ navigation, route }: Props) {
         });
         listingIdOut = listingId;
       } else {
-        // Raw-husk quantity is derived server-side from the scan's real dried weight, not the
-        // bags stepper above (that stays as a price/total preview) - only processed listings,
-        // which have no scan behind them, use a manually declared quantity.
+        // Grade always comes from the scan server-side (scanId), never this screen's grade
+        // state. Bags is the farmer's declared count either way - the AI's own estimate is only
+        // the default that seeded the stepper, since the buyer can verify the count themselves.
         const created = await createListing({
           kind,
           sellerRole: userRole,
           title: title.trim(),
           productType: productType.trim(),
-          grade: kind === 'raw_husk' ? grade : undefined,
           priceGhs: unitPriceGhs,
-          quantityBags: kind === 'processed' ? bags : undefined,
+          quantityBags: bags,
           scanId: kind === 'raw_husk' ? (scanResult.id ?? undefined) : undefined,
         });
         listingIdOut = created.id;
@@ -516,24 +533,26 @@ export function CreateListingScreen({ navigation, route }: Props) {
           <>
             <Text style={styles.label}>Grade</Text>
             <Text style={styles.hint}>
-              {fromScan || scanResult.grade
-                ? 'Locked from your husk scan. Rescan to update grade and AI price.'
-                : 'Grade A = fresh for feed. Scan husks so AI can set price from weight & moisture.'}
+              {scanResult.id
+                ? 'Verified by your husk scan. Rescan to update the grade and price.'
+                : 'The scanner always determines the final grade — pick your best guess for now, then scan to verify before publishing.'}
             </Text>
             <View style={styles.gradeRow}>
               {GRADES.map((g) => {
                 const active = grade === g;
-                const locked = fromScan || Boolean(scanResult.grade);
                 return (
                   <Pressable
                     key={g}
                     onPress={() => {
-                      if (!locked) setGrade(g);
+                      if (!gradeLocked) {
+                        setGrade(g);
+                        setGuessedGrade(g);
+                      }
                     }}
                     style={[
                       styles.gradeChip,
                       active && styles.gradeChipActive,
-                      locked && !active && styles.gradeChipLocked,
+                      gradeLocked && !active && styles.gradeChipLocked,
                     ]}
                   >
                     <Text style={[styles.gradeText, active && styles.gradeTextActive]}>
@@ -543,29 +562,30 @@ export function CreateListingScreen({ navigation, route }: Props) {
                 );
               })}
             </View>
-            {!fromScan ? (
+            {gradeMismatchNote ? (
+              <View style={styles.mismatchNote}>
+                <Ionicons name="information-circle-outline" size={moderateScale(14)} color={theme.textMuted} />
+                <Text style={styles.mismatchNoteText}>{gradeMismatchNote}</Text>
+              </View>
+            ) : null}
+            {!scanResult.id && !editing ? (
               <Pressable
                 style={styles.scanHint}
                 onPress={openScanForGrade}
                 accessibilityRole="button"
-                accessibilityLabel="Don't know grade? Scan husks"
+                accessibilityLabel="Scan husks to verify grade"
               >
                 <Ionicons name="scan-outline" size={moderateScale(16)} color={theme.accent} />
-                <Text style={styles.scanHintText}>Scan husks for AI grade & price</Text>
+                <Text style={styles.scanHintText}>Scan husks to verify grade & get an AI price</Text>
                 <Ionicons name="chevron-forward" size={moderateScale(14)} color={theme.accent} />
               </Pressable>
             ) : null}
 
             <Text style={styles.label}>Bags / sacs</Text>
             <Text style={styles.hint}>
-              AI estimated{' '}
-              {aiEstimate?.suggestedBags ?? scanResult.estimatedBags ?? 1} sac
-              {(aiEstimate?.suggestedBags ?? scanResult.estimatedBags ?? 1) === 1
-                ? ''
-                : 's'}{' '}
-              from scan weight
-              {aiEstimate ? ` (~${aiEstimate.estimatedWeightKg} kg)` : ''}. Adjust if you
-              have more or fewer.
+              {scanResult.estimatedBags && scanResult.estimatedBags > 0
+                ? `AI estimated ${scanResult.estimatedBags} sac${scanResult.estimatedBags === 1 ? '' : 's'} from scan weight${scanResult.estimatedWeightKg != null ? ` (~${scanResult.estimatedWeightKg} kg fresh)` : ''}. Adjust after counting — buyers can verify the count themselves.`
+                : 'Set the number of bags. Buyers can verify the count themselves before finalizing.'}
             </Text>
             <View style={styles.stepper}>
               <Pressable
@@ -585,22 +605,34 @@ export function CreateListingScreen({ navigation, route }: Props) {
               </Pressable>
             </View>
 
-            <Text style={styles.label}>AI price estimate</Text>
+            <Text style={styles.label}>Price per bag (GHS)</Text>
+            <Text style={styles.hint}>
+              {scanResult.pricePerBagGhs != null
+                ? `AI suggested GHS ${Math.round(scanResult.pricePerBagGhs)}/bag from this scan's grade and weight — adjust if you want a different asking price.`
+                : 'Scan your husks to get an AI-suggested price, or set your own asking price.'}
+            </Text>
+            <TextInput
+              style={styles.input}
+              value={price}
+              onChangeText={(t) => {
+                setPrice(t);
+                setPriceTouched(true);
+              }}
+              onBlur={persistDraftNow}
+              placeholder="e.g. 120"
+              placeholderTextColor={theme.textMuted}
+              keyboardType="numeric"
+            />
+
             <View style={styles.aiPriceCard}>
-              <View style={styles.aiPriceRow}>
-                <Text style={styles.aiPriceKey}>Per bag</Text>
-                <Text style={styles.aiPriceVal}>GHS {unitPriceGhs}</Text>
-              </View>
               <View style={styles.aiPriceRow}>
                 <Text style={styles.aiPriceKey}>Bags</Text>
                 <Text style={styles.aiPriceVal}>{bags}</Text>
               </View>
-              {aiEstimate?.marketHintGhs ? (
+              {scanResult.estimatedWeightKg != null ? (
                 <View style={styles.aiPriceRow}>
-                  <Text style={styles.aiPriceKey}>Market hint</Text>
-                  <Text style={styles.aiPriceMuted}>
-                    ~GHS {aiEstimate.marketHintGhs} / bag
-                  </Text>
+                  <Text style={styles.aiPriceKey}>Est. fresh weight</Text>
+                  <Text style={styles.aiPriceMuted}>~{scanResult.estimatedWeightKg} kg</Text>
                 </View>
               ) : null}
               <View style={styles.aiDivider} />
@@ -608,10 +640,6 @@ export function CreateListingScreen({ navigation, route }: Props) {
                 <Text style={styles.aiTotalKey}>Estimated total</Text>
                 <Text style={styles.aiTotalVal}>GHS {totalGhs}</Text>
               </View>
-              <Text style={styles.aiNote}>
-                {aiEstimate?.note ??
-                  'Price set by AI from grade, moisture, and weight — not editable.'}
-              </Text>
             </View>
           </>
         ) : (
@@ -634,22 +662,34 @@ export function CreateListingScreen({ navigation, route }: Props) {
           {isRawHusk ? ` · ${bags} bag${bags === 1 ? '' : 's'}` : ''}
         </Text>
 
-        <PrimaryCtaButton
-          label={
-            submitting
-              ? editing
-                ? 'Saving…'
-                : 'Publishing…'
-              : editing
-                ? 'Save changes'
-                : 'Publish listing'
-          }
-          onPress={handleSubmit}
-          style={[
-            styles.cta,
-            (!canSubmit || submitting) && styles.ctaDisabled,
-          ]}
-        />
+        {needsScan ? (
+          <Text style={styles.errorText}>Scan your husks to verify the grade before publishing.</Text>
+        ) : null}
+
+        {needsScan ? (
+          <PrimaryCtaButton
+            label="Scan husks to verify grade"
+            onPress={openScanForGrade}
+            style={styles.cta}
+          />
+        ) : (
+          <PrimaryCtaButton
+            label={
+              submitting
+                ? editing
+                  ? 'Saving…'
+                  : 'Publishing…'
+                : editing
+                  ? 'Save changes'
+                  : 'Publish listing'
+            }
+            onPress={handleSubmit}
+            style={[
+              styles.cta,
+              (!canSubmit || submitting) && styles.ctaDisabled,
+            ]}
+          />
+        )}
       </ScrollView>
 
       <Modal visible={submitting} transparent animationType="fade">
@@ -959,6 +999,19 @@ function makeStyles(theme: AppTheme) {
       color: theme.accent,
       fontWeight: '700',
       fontSize: moderateScale(13),
+    },
+    mismatchNote: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: scale(6),
+      marginTop: verticalScale(2),
+      marginBottom: verticalScale(8),
+    },
+    mismatchNoteText: {
+      flex: 1,
+      color: theme.textMuted,
+      fontSize: moderateScale(12),
+      lineHeight: moderateScale(16),
     },
     metaLine: {
       marginTop: verticalScale(14),

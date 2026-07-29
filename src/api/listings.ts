@@ -1,4 +1,5 @@
-import { apiRequest } from './client';
+import { apiRequest, apiUpload } from './client';
+import { appendImageField } from './media';
 import type {
   ApiHuskGrade,
   ApiListingDirection,
@@ -62,4 +63,17 @@ export function updateListing(id: string, input: UpdateListingInput) {
 
 export function cancelListing(id: string) {
   return apiRequest<ListingResponse>(`/listings/${id}/cancel`, { method: 'POST' });
+}
+
+/** Re-verifies a raw-husk listing with a fresh scan once its grade verification has gone stale -
+ * same 1-to-N image shape as createScan. */
+export async function rescanListing(id: string, imageUris: string[], freshWeightKg?: number) {
+  const form = new FormData();
+  for (const [index, uri] of imageUris.entries()) {
+    await appendImageField(form, 'images', uri, `husk-${index}.jpg`);
+  }
+  if (freshWeightKg != null) {
+    form.append('freshWeightKg', String(freshWeightKg));
+  }
+  return apiUpload<ListingResponse>(`/listings/${id}/rescan`, form, { method: 'PATCH' });
 }

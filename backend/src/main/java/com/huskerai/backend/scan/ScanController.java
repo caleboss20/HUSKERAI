@@ -2,11 +2,13 @@ package com.huskerai.backend.scan;
 
 import com.huskerai.backend.auth.AuthenticatedUser;
 import com.huskerai.backend.common.ApiResponse;
+import com.huskerai.backend.scan.dto.OverlapCheckResponse;
 import com.huskerai.backend.scan.dto.ScanResponse;
 import com.huskerai.backend.scan.dto.ScanSummaryResponse;
 import com.huskerai.backend.scan.dto.UpdateScanWeightRequest;
 import jakarta.validation.Valid;
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -32,12 +34,22 @@ public class ScanController {
 
   private final ScanService scanService;
 
+  /** {@code images} is 1-to-N photos - several shots of one husk pile that didn't fit in one
+   * frame get pooled into one grade breakdown, same as a single ordinary photo (N=1). */
   @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ApiResponse<ScanResponse> create(
       @AuthenticationPrincipal AuthenticatedUser principal,
-      @RequestParam("image") MultipartFile image,
+      @RequestParam("images") List<MultipartFile> images,
       @RequestParam(value = "freshWeightKg", required = false) BigDecimal freshWeightKg) {
-    return ApiResponse.ok(scanService.createScan(principal.id(), image, freshWeightKg));
+    return ApiResponse.ok(scanService.createScan(principal.id(), images, freshWeightKg));
+  }
+
+  /** Used while taking multiple shots of one pile, to warn a farmer off re-photographing a
+   * section they've already covered (which would double-count husks in the final tally). */
+  @PostMapping(value = "/check-overlap", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ApiResponse<OverlapCheckResponse> checkOverlap(
+      @RequestParam("image1") MultipartFile image1, @RequestParam("image2") MultipartFile image2) {
+    return ApiResponse.ok(scanService.checkOverlap(image1, image2));
   }
 
   @GetMapping("/{id}")

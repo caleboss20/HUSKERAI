@@ -14,6 +14,8 @@ import com.huskerai.backend.user.UserProfileRepository;
 import com.huskerai.backend.user.UserRepository;
 import com.huskerai.backend.user.UserRole;
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -51,6 +53,7 @@ public class OrderService {
   private final ListingRepository listingRepository;
   private final UserRepository userRepository;
   private final UserProfileRepository userProfileRepository;
+  private final ListingProperties listingProperties;
 
   @Transactional
   public OrderResponse create(AuthenticatedUser principal, UUID listingId, CreateOrderRequest request) {
@@ -63,6 +66,7 @@ public class OrderService {
       throw new BadRequestException("You cannot order your own listing");
     }
     validateRoleForOrder(principal.role(), listing);
+    requireFreshGradeVerification(listing);
 
     BigDecimal requestedKg = BigDecimal.valueOf(request.quantityBags()).multiply(Units.KG_PER_BAG);
     if (listing.getQuantityKg() != null && requestedKg.compareTo(listing.getQuantityKg()) > 0) {
@@ -110,6 +114,28 @@ public class OrderService {
             };
     if (!allowed) {
       throw new ForbiddenException("Your account type cannot place an order on this listing");
+    }
+  }
+
+  /**
+   * Blocks a NEW order from being placed against a raw-husk listing whose grade verification has
+   * gone stale (see {@link ListingProperties}) - a husk's real grade can drift over days, and this
+   * is the one point where a buyer is about to commit real money to it. Deliberately doesn't touch
+   * orders already in flight - only gates new commitments, not existing ones.
+   */
+  private void requireFreshGradeVerification(Listing listing) {
+    if (listing.getKind() != ListingKind.RAW_HUSK
+        || listing.getDirection() != ListingDirection.SELLING
+        || listing.getScan() == null) {
+      return;
+    }
+    Instant verifiedAt = listing.getScan().getCreatedAt();
+    Instant staleCutoff = Instant.now().minus(listingProperties.gradeStaleAfterDays(), ChronoUnit.DAYS);
+    if (verifiedAt.isBefore(staleCutoff)) {
+      long daysAgo = ChronoUnit.DAYS.between(verifiedAt, Instant.now());
+      throw new BadRequestException(
+          "This listing's grade was verified %d days ago and needs a fresh scan before it can be ordered."
+              .formatted(daysAgo));
     }
   }
 

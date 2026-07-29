@@ -29,7 +29,7 @@ export type ApiOrderStatus =
   | 'COMPLETED'
   | 'CANCELLED';
 
-export type ApiOtpPurpose = 'REGISTER' | 'LOGIN' | 'RESET';
+export type ApiOtpPurpose = 'REGISTER' | 'RESET';
 
 export type Page<T> = {
   content: T[];
@@ -112,9 +112,17 @@ export type ValueEstimateResponse = {
   currency: string;
 };
 
+export type GradeBreakdownEntry = {
+  grade: ApiHuskGrade;
+  count: number;
+  percentage: number;
+};
+
 export type ScanResponse = {
   id: string;
   imageUrl: string;
+  /** Dominant grade of gradeBreakdown (most individually-classified husks) - a single-husk scan's
+   * breakdown is just one 100% entry. */
   grade: ApiHuskGrade;
   useCases: ApiHuskUseCase[];
   confidence: number;
@@ -123,6 +131,7 @@ export type ScanResponse = {
   modelVersion: string;
   freshWeightKg: number | null;
   createdAt: string;
+  gradeBreakdown: GradeBreakdownEntry[];
   feedGuidance: FeedGuidance;
   valueEstimate: ValueEstimateResponse | null;
 };
@@ -155,6 +164,14 @@ export type ListingResponse = {
   grade: ApiHuskGrade | null;
   productType: string | null;
   quantityBags: number | null;
+  /** The scan's own AI weight estimate, for transparency alongside the declared bag count - null
+   * unless this listing is sourced from a scan (SELLING+RAW_HUSK). */
+  estimatedFreshWeightKg: number | null;
+  /** When the grade was verified by a scan - null unless sourced from a scan. */
+  gradeVerifiedAt: string | null;
+  /** True once gradeVerifiedAt is older than the server's staleness threshold - null (not
+   * applicable) for listings with no scan behind them. */
+  gradeStale: boolean | null;
   pricePerBagGhs: number;
   totalAskingPrice: number | null;
   estimatedValue: number | null;
@@ -169,6 +186,7 @@ export type OrderResponse = {
   listingKind: ApiListingKind;
   listingGrade: ApiHuskGrade | null;
   listingProductType: string | null;
+  listingEstimatedFreshWeightKg: number | null;
   buyerId: string;
   buyerName: string;
   buyerPhone: string | null;

@@ -14,12 +14,15 @@ export function register(fullName: string, email: string, password: string) {
   });
 }
 
-export function login(email: string, password: string) {
-  return apiRequest<OtpChallengeResponse>('/auth/login', {
+/** No OTP step, unlike register/reset - persists tokens directly, same as refresh(). */
+export async function login(email: string, password: string) {
+  const tokens = await apiRequest<AuthTokensResponse>('/auth/login', {
     method: 'POST',
     body: { email, password },
     auth: false,
   });
+  await setTokens(tokens);
+  return tokens;
 }
 
 /** On REGISTER/LOGIN purpose, persists the returned tokens so subsequent calls are authenticated. */

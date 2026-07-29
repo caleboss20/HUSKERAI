@@ -65,8 +65,14 @@ public class AuthService {
         "Verification code sent to your email", user.getEmail(), OtpPurpose.REGISTER);
   }
 
+  /**
+   * No OTP step here (unlike register/reset) - it was a code round-trip on every single login
+   * with no real security payoff (an attacker who has the password can typically also reach the
+   * same inbox), just friction. OTP stays for register (proves email ownership) and reset (proves
+   * identity before a password change), where it's actually load-bearing.
+   */
   @Transactional
-  public OtpChallengeResponse login(LoginRequest request) {
+  public AuthTokensResponse login(LoginRequest request) {
     User user =
         userRepository
             .findByEmail(normalizeEmail(request.email()))
@@ -82,9 +88,7 @@ public class AuthService {
       throw new ForbiddenException("Please verify your email before logging in");
     }
 
-    otpService.issue(user, OtpPurpose.LOGIN);
-    return new OtpChallengeResponse(
-        "Verification code sent to your email", user.getEmail(), OtpPurpose.LOGIN);
+    return issueTokens(user);
   }
 
   @Transactional

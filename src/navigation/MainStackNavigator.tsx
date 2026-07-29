@@ -27,6 +27,7 @@ import { RegisterScreen } from '../screens/RegisterScreen';
 import { ResetPasswordScreen } from '../screens/ResetPasswordScreen';
 import { ScanMatchesScreen } from '../screens/ScanMatchesScreen';
 import { SplashScreen } from '../screens/SplashScreen';
+import { TipsScreen } from '../screens/TipsScreen';
 import { VerifyCodeScreen } from '../screens/VerifyCodeScreen';
 import { WhoAreYouScreen } from '../screens/WhoAreYouScreen';
 import { SCREEN_TO_ROUTE, type RootStackParamList } from './types';
@@ -45,6 +46,7 @@ const PRESERVE_WHEN_MAIN = new Set<keyof RootStackParamList>([
   'CreateListing',
   'MyOrders',
   'MyGrades',
+  'Tips',
   'Notifications',
   'ScanMatches',
 ]);
@@ -141,6 +143,11 @@ function StackScreens() {
       <Stack.Screen
         name="MyGrades"
         component={MyGradesScreen}
+        options={{ animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="Tips"
+        component={TipsScreen}
         options={{ animation: 'slide_from_right' }}
       />
       <Stack.Screen

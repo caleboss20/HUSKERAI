@@ -30,10 +30,14 @@ class CountingModel:
         self.input_details = self.interpreter.get_input_details()
         self.output_details = self.interpreter.get_output_details()
 
-    def predict(self, image_bytes: bytes) -> int:
-        image = ImageOps.exif_transpose(Image.open(io.BytesIO(image_bytes))).convert("RGB")
-        image = image.resize((IMG_SIZE, IMG_SIZE), Image.BILINEAR)
-        arr = np.asarray(image, dtype=np.float32) / 255.0  # HWC
+    def detect(self, image_bytes: bytes) -> list[tuple[int, int, int, int]]:
+        """Returns kept boxes as (x1, y1, x2, y2) in the ORIGINAL image's pixel coordinates
+        (not the 640x640 inference space) so callers can crop straight from the source image
+        without a resolution loss."""
+        original = ImageOps.exif_transpose(Image.open(io.BytesIO(image_bytes))).convert("RGB")
+        orig_w, orig_h = original.size
+        resized = original.resize((IMG_SIZE, IMG_SIZE), Image.BILINEAR)
+        arr = np.asarray(resized, dtype=np.float32) / 255.0  # HWC
         arr = np.transpose(arr, (2, 0, 1))[None, ...]  # -> [1, 3, 640, 640] NCHW
 
         self.interpreter.set_tensor(self.input_details[0]["index"], arr)
@@ -43,11 +47,29 @@ class CountingModel:
         scores = raw[4]
         keep = scores >= CONFIDENCE_THRESHOLD
         if not np.any(keep):
-            return 0
+            return []
 
         boxes_xyxy = self._xywh_to_xyxy(raw[:4, keep].T)
         kept_indices = self._nms(boxes_xyxy, scores[keep], IOU_THRESHOLD)
-        return len(kept_indices)
+
+        # Model output coords are normalized [0, 1] relative to the 640x640 input (confirmed by
+        # inspecting raw values - max ~0.99, never anywhere near 640), not pixels in that space.
+        # Since the 640x640 resize covers the whole original frame with no letterboxing, a
+        # normalized coordinate maps directly to the same fraction of the original image.
+        scale_x = orig_w
+        scale_y = orig_h
+        results = []
+        for i in kept_indices:
+            x1, y1, x2, y2 = boxes_xyxy[i]
+            results.append(
+                (
+                    max(0, int(x1 * scale_x)),
+                    max(0, int(y1 * scale_y)),
+                    min(orig_w, int(x2 * scale_x)),
+                    min(orig_h, int(y2 * scale_y)),
+                )
+            )
+        return results
 
     @staticmethod
     def _xywh_to_xyxy(boxes: np.ndarray) -> np.ndarray:

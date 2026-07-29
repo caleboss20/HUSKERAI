@@ -7,12 +7,15 @@ import com.huskerai.backend.marketplace.dto.CreateListingRequest;
 import com.huskerai.backend.marketplace.dto.ListingResponse;
 import com.huskerai.backend.marketplace.dto.UpdateListingRequest;
 import jakarta.validation.Valid;
+import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -22,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/v1/listings")
@@ -73,5 +77,16 @@ public class ListingController {
   public ApiResponse<ListingResponse> cancel(
       @AuthenticationPrincipal AuthenticatedUser principal, @PathVariable UUID id) {
     return ApiResponse.ok(listingService.cancel(principal, id));
+  }
+
+  /** Re-verifies a raw-husk listing with a fresh scan once its grade verification has gone stale
+   * ({@link ListingResponse#gradeStale()}) - same image-accepting shape as {@code POST /scans}. */
+  @PatchMapping(value = "/{id}/rescan", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ApiResponse<ListingResponse> rescan(
+      @AuthenticationPrincipal AuthenticatedUser principal,
+      @PathVariable UUID id,
+      @RequestParam("images") List<MultipartFile> images,
+      @RequestParam(value = "freshWeightKg", required = false) BigDecimal freshWeightKg) {
+    return ApiResponse.ok(listingService.rescan(principal, id, images, freshWeightKg));
   }
 }

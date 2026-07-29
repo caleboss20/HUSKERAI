@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Pressable,
   StyleSheet,
@@ -8,14 +9,16 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { moderateScale, scale, verticalScale } from 'react-native-size-matters';
 import { useApp } from '../../context/AppContext';
 import { navigationRef } from '../../navigation/MainStackNavigator';
 import { colors } from '../../theme/colors';
 import { HuskScanOverlay } from '../../components/HuskScanOverlay';
-import { ApiError, scansApi, type ScanResponse } from '../../api';
+import { ApiError, scansApi, type GradeBreakdownEntry, type ScanResponse } from '../../api';
 
 type Grade = 'A' | 'B' | 'C';
 
@@ -26,9 +29,12 @@ type LocalScanResult = {
   confidence: number; // percentage
   estimatedWeightKg: number;
   estimatedBags: number;
+  /** Real backend value estimate (ValueEstimationService) - null if the scan has no weight yet. */
+  pricePerBagGhs: number | null;
   recommendedUse: string;
   note: string;
   imageUri?: string | null;
+  gradeBreakdown: GradeBreakdownEntry[];
 };
 
 const GRADE_COPY: Record<Grade, { label: string; color: string }> = {
@@ -58,86 +64,150 @@ function toLocalResult(scan: ScanResponse, imageUri: string | null): LocalScanRe
     confidence: Math.round(scan.confidence * 100),
     estimatedWeightKg: Math.round(scan.freshWeightKg ?? 0),
     estimatedBags: scan.valueEstimate?.suggestedBags ?? 0,
+    pricePerBagGhs: scan.valueEstimate?.pricePerBagGhs ?? null,
     recommendedUse,
     note: scan.feedGuidance.summary,
     imageUri,
+    gradeBreakdown: scan.gradeBreakdown,
   };
 }
 
 /**
- * Cocoa Husk Scan Screen
- * Live camera viewfinder with corner-bracket framing guide.
- * Auto-detects + auto-captures after a brief "settle" delay,
- * and also allows a manual capture tap. Both trigger the same
- * beep + haptic + result flow.
+ * Cocoa Husk Scan Screen — manual capture only (no auto-fire timer): the farmer taps the shutter
+ * for each shot. A pile that doesn't fit in one frame can be covered with several shots ("Add
+ * another"); each new shot is checked against every previously-accepted one so the same section
+ * of the pile can't be photographed twice and double-counted, then "Done" submits the whole batch
+ * for one pooled grade breakdown.
  */
 export function HuskScanScreen({ onBack }: { onBack: () => void }) {
   const { setScanResult } = useApp();
   const [permission, requestPermission] = useCameraPermissions();
-  const [isScanning, setIsScanning] = useState(true);
+  const [capturedShots, setCapturedShots] = useState<string[]>([]);
+  const [isCapturing, setIsCapturing] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [overlapWarning, setOverlapWarning] = useState<string | null>(null);
   const [result, setResult] = useState<LocalScanResult | null>(null);
   const cameraRef = useRef<CameraView>(null);
-  const autoCaptureTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Auto-capture: once the camera is live and nothing has been
-  // captured yet, wait a short "settle" period (simulating the AI
-  // confirming a husk is steadily in frame) then auto-trigger.
-  useEffect(() => {
-    if (isScanning && !isAnalyzing && !result) {
-      autoCaptureTimer.current = setTimeout(() => {
-        handleCapture();
-      }, 2200);
-    }
-    return () => {
-      if (autoCaptureTimer.current) clearTimeout(autoCaptureTimer.current);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isScanning, isAnalyzing, result]);
 
   const playBeep = async () => {
     // Beep asset not shipped yet — haptic feedback only
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   };
 
-  const handleCapture = async () => {
-    if (isAnalyzing || result) return;
-    if (autoCaptureTimer.current) clearTimeout(autoCaptureTimer.current);
-
-    setIsScanning(false);
-    setIsAnalyzing(true);
-    await playBeep();
-
-    let imageUri: string | null = null;
+  const capturePhotoUri = async (): Promise<string | null> => {
     try {
       const photo = await cameraRef.current?.takePictureAsync({
         quality: 0.55,
         base64: true,
         skipProcessing: true,
       });
-      if (photo?.base64) {
-        imageUri = `data:image/jpeg;base64,${photo.base64}`;
-      } else if (photo?.uri) {
-        imageUri = photo.uri;
-      }
+      if (photo?.base64) return `data:image/jpeg;base64,${photo.base64}`;
+      if (photo?.uri) return photo.uri;
+      return null;
     } catch {
-      // continue without photo
+      return null;
     }
+  };
 
-    if (!imageUri) {
+  const handleCaptureShot = async () => {
+    if (isCapturing || isAnalyzing) return;
+    setIsCapturing(true);
+    setOverlapWarning(null);
+    await playBeep();
+
+    const uri = await capturePhotoUri();
+    if (!uri) {
       Alert.alert('Could not capture photo', 'Please try again.');
-      setIsAnalyzing(false);
-      setIsScanning(true);
+      setIsCapturing(false);
       return;
     }
 
+    if (capturedShots.length > 0) {
+      try {
+        const checks = await Promise.all(
+          capturedShots.map((existing) => scansApi.checkOverlap(existing, uri)),
+        );
+        if (checks.some((check) => check.overlapping)) {
+          setOverlapWarning(
+            'This looks like the same area as an earlier shot — move to a new section of the pile and try again.',
+          );
+          setIsCapturing(false);
+          return;
+        }
+      } catch {
+        // If the overlap check itself can't be reached, don't block the farmer over it —
+        // accept the shot rather than getting them stuck mid-scan.
+      }
+    }
+
+    setCapturedShots((prev) => [...prev, uri]);
+    setIsCapturing(false);
+  };
+
+  /** Same overlap-checked multi-shot pipeline as live capture — an uploaded photo of a pile
+   * section already covered by another shot gets the same duplicate warning. */
+  const handlePickFromGallery = async () => {
+    if (isCapturing || isAnalyzing) return;
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert('Permission needed', 'Allow photo library access to upload husk photos.');
+      return;
+    }
+
+    const picked = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsMultipleSelection: true,
+      quality: 0.55,
+      base64: true,
+    });
+    if (picked.canceled || picked.assets.length === 0) return;
+
+    setIsCapturing(true);
+    setOverlapWarning(null);
+
+    const pickedUris = picked.assets.map((asset) =>
+      asset.base64 != null ? `data:image/jpeg;base64,${asset.base64}` : asset.uri,
+    );
+
+    const accepted: string[] = [];
+    let skipped = 0;
+    for (const uri of pickedUris) {
+      const existing = [...capturedShots, ...accepted];
+      if (existing.length > 0) {
+        try {
+          const checks = await Promise.all(existing.map((e) => scansApi.checkOverlap(e, uri)));
+          if (checks.some((check) => check.overlapping)) {
+            skipped += 1;
+            continue;
+          }
+        } catch {
+          // If the overlap check itself can't be reached, don't block the farmer over it —
+          // accept the photo rather than getting them stuck mid-upload.
+        }
+      }
+      accepted.push(uri);
+    }
+
+    if (accepted.length > 0) {
+      setCapturedShots((prev) => [...prev, ...accepted]);
+    }
+    if (skipped > 0) {
+      setOverlapWarning(
+        `${skipped} photo${skipped === 1 ? '' : 's'} looked like the same area as another shot and ${skipped === 1 ? 'was' : 'were'} skipped.`,
+      );
+    }
+    setIsCapturing(false);
+  };
+
+  const handleDone = async () => {
+    if (capturedShots.length === 0 || isAnalyzing) return;
+    setIsAnalyzing(true);
     try {
-      const scan = await scansApi.createScan(imageUri);
-      setResult(toLocalResult(scan, imageUri));
+      const scan = await scansApi.createScan(capturedShots);
+      setResult(toLocalResult(scan, capturedShots[0]));
     } catch (err) {
       const message = err instanceof ApiError ? err.message : 'Please check your connection and try again.';
       Alert.alert('Scan failed', message);
-      setIsScanning(true);
     } finally {
       setIsAnalyzing(false);
     }
@@ -145,7 +215,8 @@ export function HuskScanScreen({ onBack }: { onBack: () => void }) {
 
   const handleScanAgain = () => {
     setResult(null);
-    setIsScanning(true);
+    setCapturedShots([]);
+    setOverlapWarning(null);
   };
 
   const handleContinue = () => {
@@ -158,6 +229,7 @@ export function HuskScanScreen({ onBack }: { onBack: () => void }) {
       moisture: result.moisture,
       estimatedWeightKg: result.estimatedWeightKg,
       estimatedBags: result.estimatedBags,
+      pricePerBagGhs: result.pricePerBagGhs,
       useCases:
         result.grade === 'C'
           ? ['other']
@@ -189,6 +261,9 @@ export function HuskScanScreen({ onBack }: { onBack: () => void }) {
     );
   }
 
+  const shooting = !result;
+  const hasShots = capturedShots.length > 0;
+
   return (
     <View style={styles.root}>
       <StatusBar style="light" />
@@ -199,39 +274,80 @@ export function HuskScanScreen({ onBack }: { onBack: () => void }) {
         facing="back"
       />
 
-      {/* Top bar */}
-      <View style={styles.topBar}>
-        <Pressable style={styles.iconBtn} onPress={onBack} accessibilityLabel="Go back">
-          <Ionicons name="chevron-back" size={22} color="#FFFFFF" />
-        </Pressable>
-        <Text style={styles.topBarTitle}>Scan husk</Text>
-        <View style={styles.iconBtn} />
-      </View>
-
-      {/* Framing guide + green plant-style scan beam */}
-      {(isScanning || isAnalyzing) && (
-        <View style={styles.frameWrap} pointerEvents="none">
-          <HuskScanOverlay width={FRAME_WIDTH} height={FRAME_HEIGHT} active />
-          {isScanning ? (
-            <Text style={styles.frameHint}>Place husk inside the frame</Text>
-          ) : (
-            <Text style={styles.frameHint}>Analyzing husk…</Text>
-          )}
-        </View>
-      )}
-
-      {/* Manual capture button — only while actively scanning */}
-      {isScanning && !isAnalyzing && (
-        <View style={styles.captureWrap}>
-          <Pressable
-            style={styles.captureBtn}
-            onPress={handleCapture}
-            accessibilityLabel="Capture now"
-          >
-            <View style={styles.captureBtnInner} />
+      {/* Overlay laid out as a real flex column (top bar / flexible middle / bottom controls) so
+          the frame is always genuinely centered in the space left over, and the bottom controls
+          can never collide with each other or the frame hint no matter how long the copy gets. */}
+      <SafeAreaView style={styles.overlay} pointerEvents="box-none">
+        <View style={styles.topBar}>
+          <Pressable style={styles.iconBtn} onPress={onBack} accessibilityLabel="Go back">
+            <Ionicons name="chevron-back" size={22} color="#FFFFFF" />
           </Pressable>
+          <Text style={styles.topBarTitle}>Scan husk</Text>
+          <View style={styles.iconBtn} />
         </View>
-      )}
+
+        {shooting && (
+          <View style={styles.middleRegion} pointerEvents="none">
+            <HuskScanOverlay width={FRAME_WIDTH} height={FRAME_HEIGHT} active />
+            {isAnalyzing ? (
+              <Text style={styles.frameHint}>Analyzing {capturedShots.length} photo{capturedShots.length === 1 ? '' : 's'}…</Text>
+            ) : hasShots ? (
+              <Text style={styles.frameHint}>
+                {capturedShots.length} photo{capturedShots.length === 1 ? '' : 's'} captured — add more of the pile, or tap Done
+              </Text>
+            ) : (
+              <Text style={styles.frameHint}>Place husk (or the pile) inside the frame, then tap to capture</Text>
+            )}
+          </View>
+        )}
+
+        {shooting && overlapWarning && (
+          <View style={styles.warningBanner}>
+            <Text style={styles.warningText}>{overlapWarning}</Text>
+          </View>
+        )}
+
+        {/* Capture controls — always manual, never auto-fires */}
+        {shooting && !isAnalyzing && (
+          <View style={styles.bottomControls}>
+            {hasShots && (
+              <Pressable style={styles.doneBtn} onPress={handleDone} accessibilityLabel="Done, analyze photos">
+                <Text style={styles.doneBtnText}>Done — analyze ({capturedShots.length})</Text>
+              </Pressable>
+            )}
+            <View style={styles.controlsRow}>
+              <Pressable
+                style={styles.galleryBtn}
+                onPress={handlePickFromGallery}
+                disabled={isCapturing}
+                accessibilityLabel="Upload photos from your device"
+              >
+                <Ionicons name="images-outline" size={22} color="#FFFFFF" />
+              </Pressable>
+              <Pressable
+                style={[styles.captureBtn, isCapturing && styles.captureBtnDisabled]}
+                onPress={handleCaptureShot}
+                disabled={isCapturing}
+                accessibilityLabel={hasShots ? 'Capture another photo' : 'Capture'}
+              >
+                {isCapturing ? (
+                  <ActivityIndicator color={colors.cta} />
+                ) : (
+                  <View style={styles.captureBtnInner} />
+                )}
+              </Pressable>
+              <View style={styles.galleryBtnSpacer} />
+            </View>
+            {hasShots && <Text style={styles.addAnotherHint}>Add another photo, or upload from gallery</Text>}
+          </View>
+        )}
+
+        {shooting && isAnalyzing && (
+          <View style={styles.bottomControls}>
+            <ActivityIndicator color="#FFFFFF" size="large" />
+          </View>
+        )}
+      </SafeAreaView>
 
       {/* Results bottom sheet */}
       {result && (
@@ -253,6 +369,21 @@ export function HuskScanScreen({ onBack }: { onBack: () => void }) {
             </View>
           </View>
 
+          {result.gradeBreakdown.length > 1 && (
+            <View style={styles.breakdownRow}>
+              {result.gradeBreakdown.map((entry) => (
+                <View key={entry.grade} style={styles.breakdownChip}>
+                  <View
+                    style={[styles.breakdownDot, { backgroundColor: GRADE_COPY[entry.grade].color }]}
+                  />
+                  <Text style={styles.breakdownText}>
+                    {Math.round(entry.percentage)}% Grade {entry.grade}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          )}
+
           <View style={styles.statsRow}>
             <View style={styles.statCard}>
               <Ionicons name="water-outline" size={moderateScale(20)} color={colors.cocoaDeep} />
@@ -272,11 +403,18 @@ export function HuskScanScreen({ onBack }: { onBack: () => void }) {
           </View>
 
           <View style={[styles.statsRow, { marginTop: verticalScale(8) }]}>
-            <View style={[styles.statCard, { flex: 1 }]}>
+            <View style={styles.statCard}>
               <Ionicons name="checkmark-circle-outline" size={moderateScale(20)} color={colors.cocoaDeep} />
               <Text style={styles.statValue}>{result.confidence}%</Text>
               <Text style={styles.statLabel}>Confidence</Text>
             </View>
+            {result.pricePerBagGhs != null && (
+              <View style={styles.statCard}>
+                <Ionicons name="cash-outline" size={moderateScale(20)} color={colors.cocoaDeep} />
+                <Text style={styles.statValue}>GHS {Math.round(result.pricePerBagGhs)}</Text>
+                <Text style={styles.statLabel}>Est. price/bag</Text>
+              </View>
+            )}
           </View>
 
           <View style={styles.useCard}>
@@ -336,16 +474,16 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontSize: moderateScale(14),
   },
+  overlay: {
+    ...StyleSheet.absoluteFillObject,
+    flexDirection: 'column',
+  },
   topBar: {
-    position: 'absolute',
-    top: verticalScale(52),
-    left: 0,
-    right: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: scale(20),
-    zIndex: 10,
+    paddingTop: verticalScale(8),
   },
   iconBtn: {
     width: moderateScale(40),
@@ -360,16 +498,15 @@ const styles = StyleSheet.create({
     fontSize: moderateScale(16),
     fontWeight: '700',
   },
-  frameWrap: {
-    ...StyleSheet.absoluteFillObject,
+  // flex: 1 between the top bar and bottom controls — the frame is genuinely centered in
+  // whatever space is actually left, instead of guessing at a fixed offset.
+  middleRegion: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    // Keep frame + hint clear of the capture button
-    paddingBottom: verticalScale(130),
   },
   frameHint: {
     marginTop: verticalScale(14),
-    marginBottom: verticalScale(8),
     color: '#FFFFFF',
     fontSize: moderateScale(14),
     fontWeight: '600',
@@ -377,14 +514,58 @@ const styles = StyleSheet.create({
     paddingHorizontal: scale(14),
     paddingVertical: verticalScale(6),
     borderRadius: moderateScale(999),
+    textAlign: 'center',
   },
-  captureWrap: {
-    position: 'absolute',
-    bottom: verticalScale(36),
-    left: 0,
-    right: 0,
+  // A normal flex sibling, not an absolutely-positioned overlay — it pushes bottomControls
+  // down instead of floating over it, so long warning copy can never collide with anything.
+  warningBanner: {
     alignItems: 'center',
-    zIndex: 5,
+    paddingHorizontal: scale(24),
+    paddingBottom: verticalScale(14),
+  },
+  warningText: {
+    color: '#FFFFFF',
+    fontSize: moderateScale(13),
+    fontWeight: '600',
+    textAlign: 'center',
+    backgroundColor: 'rgba(180,35,24,0.9)',
+    paddingHorizontal: scale(14),
+    paddingVertical: verticalScale(10),
+    borderRadius: moderateScale(14),
+  },
+  bottomControls: {
+    alignItems: 'center',
+    gap: verticalScale(10),
+    paddingTop: verticalScale(4),
+    paddingBottom: verticalScale(28),
+  },
+  doneBtn: {
+    backgroundColor: colors.cta,
+    borderRadius: moderateScale(999),
+    paddingHorizontal: scale(20),
+    paddingVertical: verticalScale(10),
+  },
+  doneBtnText: {
+    color: colors.ctaText,
+    fontWeight: '700',
+    fontSize: moderateScale(14),
+  },
+  controlsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(28),
+  },
+  galleryBtn: {
+    width: moderateScale(48),
+    height: moderateScale(48),
+    borderRadius: moderateScale(24),
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  // Same width as galleryBtn so the capture button stays visually centered in the row.
+  galleryBtnSpacer: {
+    width: moderateScale(48),
   },
   captureBtn: {
     width: moderateScale(74),
@@ -395,11 +576,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  captureBtnDisabled: {
+    opacity: 0.6,
+  },
   captureBtnInner: {
     width: moderateScale(58),
     height: moderateScale(58),
     borderRadius: moderateScale(29),
     backgroundColor: colors.cta,
+  },
+  addAnotherHint: {
+    color: '#FFFFFF',
+    fontSize: moderateScale(12),
+    fontWeight: '600',
   },
   sheet: {
     position: 'absolute',
@@ -452,6 +641,31 @@ const styles = StyleSheet.create({
     fontSize: moderateScale(12),
     color: '#6B7280',
     lineHeight: moderateScale(17),
+  },
+  breakdownRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: scale(8),
+    marginBottom: verticalScale(14),
+  },
+  breakdownChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(6),
+    backgroundColor: '#F9FAFB',
+    borderRadius: moderateScale(999),
+    paddingHorizontal: scale(10),
+    paddingVertical: verticalScale(6),
+  },
+  breakdownDot: {
+    width: moderateScale(8),
+    height: moderateScale(8),
+    borderRadius: moderateScale(4),
+  },
+  breakdownText: {
+    fontSize: moderateScale(12),
+    fontWeight: '700',
+    color: '#111827',
   },
   statsRow: {
     flexDirection: 'row',

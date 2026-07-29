@@ -109,6 +109,13 @@ export function CompleteProfileScreen() {
           role === 'manufacturer' ? 'Company name' : 'Farm / business name',
         )
       : null;
+  // Farm name is optional for farmers - many smallholders don't operate under a formal name, so
+  // this can't be a hard requirement the way company name is for manufacturers. Still worth
+  // asking: it's what shows up to buyers browsing the marketplace instead of a bare full name.
+  const farmNameError =
+    role === 'farmer' && show('businessName') && userProfile.businessName.trim()
+      ? validateRequiredText(userProfile.businessName, 'Farm name', { min: 2 })
+      : null;
   const emailError =
     role === 'manufacturer' && show('email')
       ? validateEmail(authDraft.email)
@@ -252,23 +259,31 @@ export function CompleteProfileScreen() {
             isValid={!validateFullName(authDraft.fullName) && Boolean(touched.fullName)}
           />
 
-          {role !== 'farmer' ? (
-            <AuthTextField
-              icon="business-outline"
-              placeholder={
-                role === 'manufacturer'
-                  ? 'Company / plant name'
-                  : 'Farm or business name'
-              }
-              value={userProfile.businessName}
-              onChangeText={(businessName) => patch({ businessName }, 'businessName')}
-              autoCapitalize="words"
-              error={businessError}
-              isValid={
-                !validateRequiredText(userProfile.businessName, 'Name') &&
-                Boolean(touched.businessName)
-              }
-            />
+          <AuthTextField
+            icon="business-outline"
+            placeholder={
+              role === 'manufacturer'
+                ? 'Company / plant name'
+                : role === 'end_buyer'
+                  ? 'Farm or business name'
+                  : 'Farm name (optional)'
+            }
+            value={userProfile.businessName}
+            onChangeText={(businessName) => patch({ businessName }, 'businessName')}
+            autoCapitalize="words"
+            error={role === 'farmer' ? farmNameError : businessError}
+            isValid={
+              role === 'farmer'
+                ? Boolean(userProfile.businessName.trim()) && !farmNameError && Boolean(touched.businessName)
+                : !validateRequiredText(userProfile.businessName, 'Name') &&
+                  Boolean(touched.businessName)
+            }
+          />
+          {role === 'farmer' ? (
+            <Text style={styles.hint}>
+              Shown to manufacturers browsing the marketplace instead of just your name - e.g.
+              &quot;Adjei Family Farm&quot;. Leave blank to use your name instead.
+            </Text>
           ) : null}
 
           {role === 'manufacturer' ? (

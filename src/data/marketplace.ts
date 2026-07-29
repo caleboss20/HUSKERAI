@@ -73,8 +73,15 @@ export type Listing = {
   priceGhs: number;
   marketRateGhs: number;
   unit: string;
-  /** Bags available (farmer husk listings) — set via AI bag estimate + stepper */
+  /** Bags available (farmer husk listings) — farmer-declared, defaults to the AI bag estimate */
   quantityBags?: number;
+  /** The scan's own AI weight estimate, shown alongside the declared bag count for transparency -
+   * only present for a scan-sourced (raw-husk) listing. */
+  estimatedFreshWeightKg?: number | null;
+  /** When the grade was last verified by a scan - only present for a scan-sourced listing. */
+  gradeVerifiedAt?: string | null;
+  /** True once gradeVerifiedAt is past the server's staleness threshold. */
+  gradeStale?: boolean | null;
   /** True when unit price came from AI estimate (not manual) */
   aiPriced?: boolean;
   location: string;
@@ -125,6 +132,8 @@ export type Order = {
   side: 'sell' | 'buy';
   image: number;
   createdAt: number;
+  /** The scan's own AI weight estimate behind the listing, for buyer transparency. */
+  estimatedFreshWeightKg?: number | null;
 };
 
 const IMG_HUSK = require('../../assets/images/myhusk.png');
@@ -163,6 +172,9 @@ function listingFromApi(l: ListingResponse, mine: boolean): Listing {
     marketRateGhs: Math.round(l.pricePerBagGhs * 0.95),
     unit: 'Per bag',
     quantityBags: l.quantityBags ?? undefined,
+    estimatedFreshWeightKg: l.estimatedFreshWeightKg,
+    gradeVerifiedAt: l.gradeVerifiedAt,
+    gradeStale: l.gradeStale,
     aiPriced: isRawHusk,
     location: l.region ?? 'Ghana',
     phone: l.ownerPhone ?? undefined,
@@ -248,6 +260,7 @@ function orderFromApi(o: OrderResponse): Order {
     side,
     image: o.listingKind === 'RAW_HUSK' ? IMG_HUSK2 : IMG_FEED,
     createdAt: Date.parse(o.createdAt) || Date.now(),
+    estimatedFreshWeightKg: o.listingEstimatedFreshWeightKg,
   };
 }
 
@@ -408,10 +421,23 @@ export async function createListing(input: {
     scanId: input.kind === 'raw_husk' ? input.scanId : undefined,
     productType: input.kind === 'processed' ? input.productType : undefined,
     pricePerBagGhs: input.priceGhs,
-    quantityBags: input.kind === 'processed' ? input.quantityBags : undefined,
+    quantityBags: input.quantityBags,
   });
   const listing = listingFromApi(created, true);
   listings = [listing, ...listings];
+  return listing;
+}
+
+/** Re-verifies a raw-husk listing with a fresh scan once its grade verification has gone stale -
+ * re-derives grade/weight/price from the new scan server-side, same as creation did. */
+export async function rescanListing(
+  id: string,
+  imageUris: string[],
+  freshWeightKg?: number,
+): Promise<Listing | undefined> {
+  const updated = await listingsApi.rescanListing(id, imageUris, freshWeightKg);
+  const listing = listingFromApi(updated, true);
+  listings = listings.map((l) => (l.id === id ? listing : l));
   return listing;
 }
 
